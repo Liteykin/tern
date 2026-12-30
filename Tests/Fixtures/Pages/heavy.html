@@ -1,0 +1,23 @@
+<!doctype html><meta charset="utf-8"><title>Heavy page</title>
+<style>body{font:15px system-ui;margin:24px}article{border-bottom:1px solid #ddd;padding:8px}img{width:320px;height:200px;margin:4px}</style>
+<h1>A page like a busy site</h1><div id="pictures"></div><main></main>
+<script>
+  // About as much as a news site or web app: a few thousand elements, large pictures, a big heap and scripts that never rest.
+  const main = document.querySelector('main');
+  for (let i = 0; i < 1500; i++) {
+    const a = document.createElement('article');
+    a.innerHTML = `<h3>Story ${i}</h3><p>${'The tide turned before the ferry left the harbour. '.repeat(3)}</p><button>Read</button>`;
+    main.append(a);
+  }
+  window.store = Array.from({ length: 60000 }, (_, i) => ({ id: i, name: 'item ' + i, tags: [i, i + 1, i + 2], more: { left: i / 3, right: 'x'.repeat(40) + i } }));
+  (async () => {
+    for (let n = 0; n < 8; n++) {
+      const c = new OffscreenCanvas(1600, 1000), g = c.getContext('2d');
+      for (let i = 0; i < 400; i++) { g.fillStyle = `hsl(${(i * 37 + n * 40) % 360} 60% 60%)`; g.fillRect((i * 97) % 1600, (i * 61) % 1000, 120, 90); }
+      const p = new Image(); p.src = URL.createObjectURL(await c.convertToBlob({ type: 'image/jpeg' })); document.getElementById('pictures').append(p); await p.decode();
+    }
+    document.title = 'Heavy page ready';
+  })();
+  window.ticks = 0;
+  setInterval(() => { ticks++; store[ticks % store.length].name = 'item ' + ticks; }, 20);
+</script>

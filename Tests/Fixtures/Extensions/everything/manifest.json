@@ -1,0 +1,18 @@
+{
+  // Chrome allows notes in here.
+  "manifest_version": 3, "name": "__MSG_name__", "version": "1.0", "default_locale": "en", "description": "Uses everything Tern offers, so the self-test can see that it works.",
+  "permissions": ["activeTab", "alarms", "bookmarks", "browsingData", "contextMenus", "cookies", "declarativeNetRequest", "downloads", "history", "identity", "idle", "management", "notifications",
+    "privacy", "proxy", "readingList", "scripting", "search", "sessions", "sidePanel", "storage", "system.display", "tabGroups", "tabs", "topSites", "tts", "userScripts", "webNavigation", "debugger", "nativeMessaging"],
+  "optional_permissions": ["power", "fontSettings"],
+  "host_permissions": ["http://localhost/*", "http://127.0.0.1/*"],
+  "background": { "service_worker": "sw.js" },
+  "action": { "default_title": "Test", "default_popup": "popup.html" },
+  "options_ui": { "page": "options.html", "open_in_tab": true },
+  "side_panel": { "default_path": "panel.html" },
+  "omnibox": { "keyword": "zz" },
+  "commands": { "hello": { "suggested_key": { "default": "Alt+Shift+Y" }, "description": "Says hello" } },
+  "web_accessible_resources": [{ "resources": ["shown/*.html"], "matches": ["http://localhost/*"] }],
+  "externally_connectable": { "matches": ["http://localhost/*"] },
+  "declarative_net_request": { "rule_resources": [{ "id": "ads", "enabled": true, "path": "rules.json" }] },
+  "content_scripts": [{ "matches": ["http://localhost/*"], "js": ["mark.js"], "run_at": "document_end" }],
+}

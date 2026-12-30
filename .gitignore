@@ -1,0 +1,14 @@
+# Built
+.build/
+build/
+dist/
+
+# Xcode and macOS
+.swiftpm/
+xcuserdata/
+.DS_Store
+
+# Keys and certificates never belong here
+*.key
+*.p8
+*.p12

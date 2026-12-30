@@ -1,0 +1,6 @@
+* text=auto eol=lf
+*.mp4 binary
+*.png binary
+
+# Pages and extensions that only the tests use do not count as the project's languages.
+Tests/Fixtures/** linguist-vendored

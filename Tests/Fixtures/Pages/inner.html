@@ -1,0 +1,7 @@
+<!doctype html><title>Inner</title><audio id="sound" src="/silence.wav" loop></audio><script>
+addEventListener("message", async e => {
+  const s = document.getElementById("sound");
+  if (e.data === "play") await s.play().catch(() => {});
+  if (e.data === "stop") s.pause();
+  parent.postMessage("inner:" + (s.paused ? "stopped" : "playing") + ":" + s.muted, "*");
+})</script>

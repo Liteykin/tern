@@ -1,0 +1,52 @@
+# Pushing a tag like v1.2.0 tests, builds, signs and publishes that version. Running copies find it within a day.
+# docs/releasing.md lists the secrets this needs.
+name: Release
+on:
+  push:
+    tags: ["v[0-9]+.[0-9]+.[0-9]+"]
+permissions:
+  contents: read
+concurrency:
+  group: release
+jobs:
+  test:
+    uses: ./.github/workflows/test.yml
+  release:
+    needs: test
+    runs-on: xcode-27
+    timeout-minutes: 90
+    # Give this environment a required reviewer to approve every release by hand.
+    environment: release
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - name: Read what is new
+        run: swift run --quiet dev notes ${GITHUB_REF_NAME#v} > notes.md
+      - name: Unpack the certificate
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_NOTARY_KEY: ${{ secrets.APPLE_NOTARY_KEY }}
+          TERN_UNSIGNED: ${{ vars.TERN_UNSIGNED }}
+        run: swift run dev certificate add
+      - name: Build, sign and check
+        env:
+          TERN_ARCHS: arm64 x86_64
+          TERN_UPDATE_KEY: ${{ secrets.TERN_UPDATE_KEY }}
+          TERN_NOTARY_ID: ${{ secrets.APPLE_NOTARY_ID }}
+          TERN_NOTARY_ISSUER: ${{ secrets.APPLE_NOTARY_ISSUER }}
+        run: swift run dev release ${GITHUB_REF_NAME#v}
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          # A draft first, so that nobody finds a release with files missing.
+          gh release create $GITHUB_REF_NAME --draft --verify-tag --title "Tern ${GITHUB_REF_NAME#v}" --notes-file notes.md dist/Tern-*.dmg dist/Tern-*.zip dist/update.json
+          gh release edit $GITHUB_REF_NAME --draft=false --latest
+      - name: Remove the certificate
+        if: always()
+        run: swift run dev certificate remove

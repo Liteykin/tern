@@ -1,0 +1,15 @@
+<!doctype html><meta charset="utf-8"><title>Assistant page</title>
+<style>body{font:16px system-ui;margin:20px} #cover{position:relative} #cover div{position:absolute;inset:0;background:#8888}</style>
+<main><h1>Orders</h1><p>Two orders are <b>open</b>. See <a href="/second.html?from">the second page</a>.</p>
+<ul><li>Tea</li><li>Coffee</li></ul><table><tr><th>Item</th><th>Price</th></tr><tr><td>Tea</td><td>4</td></tr></table>
+<p hidden>secret words</p>
+<label>Name <input id="name" value="old"></label> <label>Size <select id="size"><option>Small<option>Large</select></label>
+<div id="rich" contenteditable="true" aria-label="Message">hello</div>
+<form onsubmit="event.preventDefault(); document.title = 'Sent ' + q.value"><input id="q" placeholder="Find an order"></form>
+<button id="add" onclick="event.isTrusted && (said.textContent = 'trusted click ' + ++n)">Add order</button><button disabled>Pay</button>
+<span id="cover"><button>Hidden behind</button><div>Banner</div></span>
+<p id="said"></p><iframe id="inner" srcdoc="<button onclick=&quot;parent.said.textContent='from the frame'&quot;>Inside</button>" height="60"></iframe>
+<div id="shadow"></div><div style="height:3000px"></div><p>The end</p></main>
+<script>let n = 0; const said = document.getElementById('said'), q = document.getElementById('q');
+document.getElementById('shadow').attachShadow({ mode: 'open' }).innerHTML = '<button onclick="document.getElementById(\'said\').textContent=\'from the shadow\'">Shadowed</button>';
+addEventListener('keydown', e => { if (e.key === 'ArrowDown') said.textContent = 'arrow ' + e.isTrusted });</script>

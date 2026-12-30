@@ -1,0 +1,3 @@
+{ "manifest_version": 2, "name": "From Firefox", "version": "2.0", "browser_specific_settings": { "gecko": { "id": "test@tern.example" } },
+  "permissions": ["storage", "history", "nativeMessaging", "http://localhost/*"], "background": { "scripts": ["back.js"] }, "sidebar_action": { "default_panel": "side.html" },
+  "browser_action": { "default_title": "Firefox test" } }

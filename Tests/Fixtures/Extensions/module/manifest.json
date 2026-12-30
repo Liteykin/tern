@@ -1,0 +1,2 @@
+{ "manifest_version": 3, "name": "Module worker", "version": "1.0", "permissions": ["storage", "history", "scripting", "tabs"], "host_permissions": ["<all_urls>", "file:///*"],
+  "background": { "service_worker": "bg/worker.js", "type": "module" } }
