@@ -139,12 +139,17 @@ extension SelfTest {
             handle?.mouseUp(with: up)
         }
         let shrank = w.sidebarWidth
+        await pause(100)
+        let listBox = w.pager?.list.map { $0.convert($0.bounds, to: nil) } ?? .zero
+        let sideBox = w.stage?.sidebarFrame ?? .zero
+        let leftGap = listBox.minX - sideBox.minX
+        let rightGap = sideBox.maxX - listBox.maxX
         if let dbl = dragEvent(.leftMouseDown, x: shrank, clicks: 2) {
             win.contentView?.hitTest(NSPoint(x: shrank, y: midY))?.mouseDown(with: dbl)
         }
         await check(
-            "sidebar: resizes wider (\(Int(grew))), slimmer (\(Int(shrank))), and resets (\(Int(w.sidebarWidth)))",
-            grew >= 335 && shrank <= 190 && w.sidebarWidth == WindowModel.defaultSidebarWidth)
+            "sidebar: resizes wider (\(Int(grew))), slimmer (\(Int(shrank)), gaps \(Int(leftGap))/\(Int(rightGap))), and resets (\(Int(w.sidebarWidth)))",
+            grew >= 335 && shrank <= 190 && abs(leftGap - rightGap) <= 1 && w.sidebarWidth == WindowModel.defaultSidebarWidth)
     }
 
     /// Closing tabs with the button in their row, pressed with the mouse.

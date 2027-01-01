@@ -48,11 +48,12 @@ struct IconButton: View {
     var symbol: String
     var help: String
     var on = true
+    var size: CGFloat = 26
     var action: () -> Void
     @State private var hover = false
     var body: some View {
         Button(action: action) {
-            Image(systemName: symbol).font(.system(size: 13, weight: .medium)).frame(width: 26, height: 26)
+            Image(systemName: symbol).font(.system(size: size < 24 ? 12 : 13, weight: .medium)).frame(width: size, height: 26)
                 .background(.primary.opacity(hover && on ? 0.13 : 0), in: RoundedRectangle(cornerRadius: 7))
                 .contentShape(Rectangle())
         }

@@ -25,10 +25,19 @@ struct ExtensionBar: View {
     var body: some View {
         let pinned = all.running.filter(\.record.isPinned)
         if !pinned.isEmpty, !win.core.isPrivate {
-            HStack(spacing: 4) {
-                ForEach(pinned) { ExtensionButton(win: win, addOn: $0) }
-                Spacer(minLength: 0)
-            }.padding(.horizontal, 2)
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 4) {
+                    ForEach(pinned) { ExtensionButton(win: win, addOn: $0) }
+                    Spacer(minLength: 0)
+                }
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 4) {
+                        ForEach(pinned) { ExtensionButton(win: win, addOn: $0) }
+                    }
+                }
+                .fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(.horizontal, 2)
         }
     }
 }

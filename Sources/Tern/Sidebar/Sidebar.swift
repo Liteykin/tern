@@ -20,6 +20,7 @@ struct Sidebar: View {
             NowPlaying(win: win, core: core)
             SpaceSwitcher(win: win, core: core)
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .padding(.horizontal, 10).padding(.bottom, 8)
         .clipped()
         .environment(\.colorScheme, win.space.palette.isPale && !core.isPrivate ? .light : .dark)
@@ -30,22 +31,31 @@ private struct SidebarToolbar: View {
     let win: WindowModel
     let pool: TabPool
     var body: some View {
-        HStack(spacing: 2) {
+        ViewThatFits(in: .horizontal) {
+            row(buttonSize: 26, spacing: 2, lead: 66)
+            row(buttonSize: 22, spacing: 0, lead: 62)
+        }
+        .frame(minWidth: 0, maxWidth: .infinity, minHeight: 40, maxHeight: 40)
+    }
+
+    private func row(buttonSize: CGFloat, spacing: CGFloat, lead: CGFloat) -> some View {
+        HStack(spacing: spacing) {
             // Room for the window buttons, which sit on the Library while that is open.
-            Spacer().frame(width: win.library == nil ? 66 : 0).animation(.smooth(duration: Glide.time), value: win.library == nil)
-            IconButton(symbol: "sidebar.left", help: "Hide Sidebar") { win.toggleSidebar() }
-            Spacer()
-            if !win.hasToolbar, let id = win.focusedItem?.id, let t = win.preview ?? pool.existing(id) { NavButtons(tab: t) }
-        }.frame(height: 40)
+            Spacer(minLength: 0).frame(width: win.library == nil ? lead : 0).animation(.smooth(duration: Glide.time), value: win.library == nil)
+            IconButton(symbol: "sidebar.left", help: "Hide Sidebar", size: buttonSize) { win.toggleSidebar() }
+            Spacer(minLength: 0)
+            if !win.hasToolbar, let id = win.focusedItem?.id, let t = win.preview ?? pool.existing(id) { NavButtons(tab: t, size: buttonSize) }
+        }
     }
 }
 
 struct NavButtons: View {
     let tab: WebTab
+    var size: CGFloat = 26
     var body: some View {
-        IconButton(symbol: "arrow.left", help: "Back", on: tab.canGoBack) { tab.web.goBack() }
-        IconButton(symbol: "arrow.right", help: "Forward", on: tab.canGoForward) { tab.web.goForward() }
-        IconButton(symbol: tab.loading ? "xmark" : "arrow.clockwise", help: tab.loading ? "Stop" : "Reload") {
+        IconButton(symbol: "arrow.left", help: "Back", on: tab.canGoBack, size: size) { tab.web.goBack() }
+        IconButton(symbol: "arrow.right", help: "Forward", on: tab.canGoForward, size: size) { tab.web.goForward() }
+        IconButton(symbol: tab.loading ? "xmark" : "arrow.clockwise", help: tab.loading ? "Stop" : "Reload", size: size) {
             if tab.loading { tab.web.stopLoading() } else { tab.reload() }
         }
     }
@@ -72,7 +82,7 @@ private struct AddressPill: View {
                 .transition(.scale(scale: 0.85).combined(with: .opacity))
             }
         }
-        .padding(.horizontal, 11).frame(height: 34)
+        .padding(.horizontal, 11).frame(minWidth: 0, maxWidth: .infinity, minHeight: 34, maxHeight: 34)
         .background(.primary.opacity(hover ? 0.18 : 0.12), in: RoundedRectangle(cornerRadius: 10))
         .animation(.snappy(duration: 0.14), value: hover)
         .contentShape(Rectangle())

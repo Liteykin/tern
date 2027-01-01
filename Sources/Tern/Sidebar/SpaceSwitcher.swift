@@ -19,8 +19,10 @@ struct SpaceSwitcher: View {
             }
             Spacer(minLength: 0)
             if !core.isPrivate {
-                ForEach(core.state.spaces) { s in
-                    SpaceButton(win: win, space: s, active: s.id == win.spaceID, namespace: activeSpace)
+                ViewThatFits(in: .horizontal) {
+                    spaceButtons
+                    ScrollView(.horizontal, showsIndicators: false) { spaceButtons }
+                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
             Spacer(minLength: 0)
@@ -28,7 +30,16 @@ struct SpaceSwitcher: View {
                 win.overlay = core.isPrivate ? .command(editing: false) : .newSpace
             }
         }
+        .frame(minWidth: 0, maxWidth: .infinity)
         .animation(.snappy(duration: 0.22), value: win.spaceID)
+    }
+
+    private var spaceButtons: some View {
+        HStack(spacing: 4) {
+            ForEach(core.state.spaces) { s in
+                SpaceButton(win: win, space: s, active: s.id == win.spaceID, namespace: activeSpace)
+            }
+        }
     }
 }
 
