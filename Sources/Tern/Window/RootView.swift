@@ -31,6 +31,7 @@ private struct Overlays: View {
                     case .newSpace: SpaceEditor(win: win, core: core, space: nil)
                     case .editSpace(let id): SpaceEditor(win: win, core: core, space: core.state.space(id))
                     case .welcome: Welcome(win: win)
+                    case .importBrowser(let browser): ImportSheet(win: win, core: core, initialBrowser: browser)
                     case .style(let host): StyleEditor(win: win, core: core, host: host)
                     case .feed: FeedEditor(win: win, core: core)
                     case .tool(let server, let name): if let (s, t) = Servers.shared.find(server, name) { ToolPanel(win: win, server: s, tool: t) }

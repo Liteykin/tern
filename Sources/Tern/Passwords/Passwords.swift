@@ -244,23 +244,68 @@ import WebKit
 
     // MARK: Bringing logins over
 
-    /// Reads the file that Apple's Passwords app, Chrome and most password managers export.
-    func bring(_ text: String) -> Int {
-        let rows = Self.table(text)
-        guard let head = rows.first?.map({ $0.lowercased().trimmingCharacters(in: .whitespacesAndNewlines) }) else { return 0 }
-        func column(_ names: [String]) -> Int? { head.firstIndex { names.contains($0) } }
-        guard let u = column(["url", "website", "login_uri"]), let n = column(["username", "login_username", "user name"]),
-            let p = column(["password", "login_password"])
-        else { return 0 }
-        let count = rows.dropFirst().filter { r in
-            guard r.count > max(u, n, p), !r[p].isEmpty, let host = URL(string: r[u].contains("://") ? r[u] : "https://" + r[u])?.host else { return false }
-            let login = Login(site: host.replacingOccurrences(of: "www.", with: "", options: .anchored), user: r[n])
-            let saved = vault.save(login, r[p])
-            if saved { recordChange(for: login, deleted: false) }
-            return saved
-        }.count
-        if count > 0, !Core.isTrial { ICloudSync.shared.schedulePasswordSync() }
+    struct ImportError: LocalizedError {
+        let errorDescription: String?
+    }
+
+    /// Saves parsed logins into Tern's Keychain vault and triggers encrypted iCloud sync.
+    func importLogins(_ imported: [ImportedLogin]) -> Int {
+        var count = 0
+        for item in imported {
+            guard !item.site.isEmpty, !item.password.isEmpty else { continue }
+            let login = Login(site: item.site, user: item.user)
+            if vault.save(login, item.password) {
+                recordChange(for: login, deleted: false)
+                count += 1
+            }
+        }
+        if count > 0 {
+            refresh()
+            if !Core.isTrial { ICloudSync.shared.schedulePasswordSync() }
+        }
         return count
+    }
+
+    /// Reads the CSV file that Apple's Passwords app, Safari, Chrome, Arc, 1Password, Bitwarden, and Firefox export.
+    func bring(_ text: String) -> Int {
+        importLogins(PasswordCSV.parse(text))
+    }
+
+    /// Directly imports passwords from a Chromium browser's `Login Data` database (Chrome, Arc, Brave, Edge)
+    /// using macOS's standard Keychain consent prompt for that browser's Safe Storage key.
+    func importFromChromium(files: [URL], service: String, account: String) throws -> Int {
+        guard !Core.isTrial else { return 0 }
+        guard !files.isEmpty else {
+            throw ImportError(errorDescription: "No saved password database was found for \(account).")
+        }
+        let query: [CFString: Any] = [
+            kSecClass: kSecClassGenericPassword,
+            kSecAttrService: service,
+            kSecAttrAccount: account,
+            kSecReturnData: true,
+            kSecMatchLimit: kSecMatchLimitOne,
+        ]
+        var result: AnyObject?
+        let status = SecItemCopyMatching(query as CFDictionary, &result)
+        guard status == errSecSuccess, let data = result as? Data, let secret = String(data: data, encoding: .utf8), !secret.isEmpty else {
+            if status == errSecUserCanceled || status == errSecAuthFailed {
+                throw ImportError(
+                    errorDescription:
+                        "Keychain access was not granted for \(account). Export passwords as CSV from \(account) and choose Import from File instead.")
+            }
+            if status == errSecItemNotFound {
+                throw ImportError(errorDescription: "No \(service) key was found in your Keychain.")
+            }
+            throw ImportError(errorDescription: "Could not unlock \(account) passwords (Keychain status \(status)).")
+        }
+
+        var all: [ImportedLogin] = []
+        for file in files {
+            if let rows = try? ChromeImport.readPasswords(from: file, safeStoragePassword: secret) {
+                all.append(contentsOf: rows)
+            }
+        }
+        return importLogins(all)
     }
 
     /// Exports all saved logins in Apple Passwords CSV format (`Title,URL,Username,Password,Notes`).
@@ -345,37 +390,5 @@ import WebKit
     }
 
     /// Splits comma-separated text, with quoted fields that may hold commas, quotes and new lines.
-    static func table(_ text: String) -> [[String]] {
-        var rows: [[String]] = [], row: [String] = [], cell = "", quoted = false
-        let all = Array(text.replacingOccurrences(of: "\r\n", with: "\n"))
-        var i = 0
-        while i < all.count {
-            let c = all[i]
-            if quoted {
-                if c == "\"" {
-                    if i + 1 < all.count, all[i + 1] == "\"" {
-                        cell.append(c)
-                        i += 1
-                    } else {
-                        quoted = false
-                    }
-                } else {
-                    cell.append(c)
-                }
-            } else if c == "\"" {
-                quoted = true
-            } else if c == "," {
-                row.append(cell)
-                cell = ""
-            } else if c == "\n" {
-                rows.append(row + [cell])
-                (row, cell) = ([], "")
-            } else {
-                cell.append(c)
-            }
-            i += 1
-        }
-        if !cell.isEmpty || !row.isEmpty { rows.append(row + [cell]) }
-        return rows
-    }
+    static func table(_ text: String) -> [[String]] { PasswordCSV.table(text) }
 }

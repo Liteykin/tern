@@ -157,58 +157,83 @@ package final class History {
     /// Brings in pages from a browser that keeps its history the way Chrome does. The file is only read, and pages
     /// already here keep the higher count. Returns how many there were.
     package func add(from file: URL) -> Int {
-        guard let other = try? Database(reading: file) else { return 0 }
-        var n = 0
-        db.together {
-            other.each(
-                """
-                SELECT url, COALESCE(title,''), visit_count, last_visit_time/1000000.0-11644473600 FROM urls
-                WHERE hidden=0 AND last_visit_time>0 AND (url LIKE 'http://%' OR url LIKE 'https://%') ORDER BY last_visit_time DESC LIMIT 50000
-                """
-            ) { row in
-                db.run(
+        (try? Database.withReadableCopy(of: file) { other in
+            var n = 0
+            db.together {
+                other.each(
                     """
-                    INSERT INTO pages(url,title,count,last) VALUES(?1,?2,?3,?4)
-                    ON CONFLICT(url) DO UPDATE SET count=MAX(count,excluded.count), last=MAX(last,excluded.last),
-                      title=CASE WHEN title='' THEN excluded.title ELSE title END
-                    """, .text(row.text(0)), .text(row.text(1)), .whole(row.whole(2)), .number(row.number(3)))
-                n += 1
+                    SELECT url, COALESCE(title,''), visit_count, last_visit_time/1000000.0-11644473600 FROM urls
+                    WHERE hidden=0 AND last_visit_time>0 AND (url LIKE 'http://%' OR url LIKE 'https://%') ORDER BY last_visit_time DESC LIMIT 50000
+                    """
+                ) { row in
+                    db.run(
+                        """
+                        INSERT INTO pages(url,title,count,last) VALUES(?1,?2,?3,?4)
+                        ON CONFLICT(url) DO UPDATE SET count=MAX(count,excluded.count), last=MAX(last,excluded.last),
+                          title=CASE WHEN title='' THEN excluded.title ELSE title END
+                        """, .text(row.text(0)), .text(row.text(1)), .whole(row.whole(2)), .number(row.number(3)))
+                    n += 1
+                }
             }
-        }
-        return n
+            return n
+        }) ?? 0
     }
 
     /// Brings in pages from Safari's History.db (which Apple syncs across iCloud devices).
     /// Safari stores visit timestamps as seconds since 2001-01-01 (Apple Reference Date).
     package func addFromSafari(file: URL) -> Int {
-        guard let safari = try? Database(reading: file) else { return 0 }
+        (try? Database.withReadableCopy(of: file) { safari in
+            let cleared = clearedBefore.timeIntervalSince1970
+            var n = 0
+            db.together {
+                safari.each(
+                    """
+                    SELECT hi.url,
+                           COALESCE((SELECT hv2.title FROM history_visits hv2 WHERE hv2.history_item=hi.id AND hv2.title IS NOT NULL AND hv2.title<>'' ORDER BY hv2.visit_time DESC LIMIT 1), ''),
+                           hi.visit_count,
+                           MAX(hv.visit_time) + 978307200.0
+                    FROM history_items hi
+                    JOIN history_visits hv ON hv.history_item=hi.id
+                    WHERE hi.url LIKE 'http://%' OR hi.url LIKE 'https://%'
+                    GROUP BY hi.id
+                    ORDER BY MAX(hv.visit_time) DESC
+                    LIMIT 50000
+                    """
+                ) { row in
+                    let last = row.number(3)
+                    guard last > cleared else { return }
+                    let url = row.text(0)
+                    if let deleted = tombstone(for: url), deleted >= last { return }
+                    db.run(
+                        """
+                        INSERT INTO pages(url,title,count,last) VALUES(?1,?2,?3,?4)
+                        ON CONFLICT(url) DO UPDATE SET count=MAX(count,excluded.count), last=MAX(last,excluded.last),
+                          title=CASE WHEN title='' THEN excluded.title ELSE title END
+                        """, .text(url), .text(row.text(1)), .whole(max(1, row.whole(2))), .number(last))
+                    n += 1
+                }
+            }
+            return n
+        }) ?? 0
+    }
+
+    /// Merges already-parsed visits (for example from Safari's exported `History.json`).
+    package func add(visits: [Visit]) -> Int {
+        guard !visits.isEmpty else { return 0 }
         let cleared = clearedBefore.timeIntervalSince1970
         var n = 0
         db.together {
-            safari.each(
-                """
-                SELECT hi.url,
-                       COALESCE((SELECT hv2.title FROM history_visits hv2 WHERE hv2.history_item=hi.id AND hv2.title IS NOT NULL AND hv2.title<>'' ORDER BY hv2.visit_time DESC LIMIT 1), ''),
-                       hi.visit_count,
-                       MAX(hv.visit_time) + 978307200.0
-                FROM history_items hi
-                JOIN history_visits hv ON hv.history_item=hi.id
-                WHERE hi.url LIKE 'http://%' OR hi.url LIKE 'https://%'
-                GROUP BY hi.id
-                ORDER BY MAX(hv.visit_time) DESC
-                LIMIT 50000
-                """
-            ) { row in
-                let last = row.number(3)
-                guard last > cleared else { return }
-                let url = row.text(0)
-                if let deleted = tombstone(for: url), deleted >= last { return }
+            for visit in visits {
+                guard visit.url.hasPrefix("http://") || visit.url.hasPrefix("https://") else { continue }
+                let last = visit.last.timeIntervalSince1970
+                guard last > cleared else { continue }
+                if let deleted = tombstone(for: visit.url), deleted >= last { continue }
                 db.run(
                     """
                     INSERT INTO pages(url,title,count,last) VALUES(?1,?2,?3,?4)
                     ON CONFLICT(url) DO UPDATE SET count=MAX(count,excluded.count), last=MAX(last,excluded.last),
                       title=CASE WHEN title='' THEN excluded.title ELSE title END
-                    """, .text(url), .text(row.text(1)), .whole(max(1, row.whole(2))), .number(last))
+                    """, .text(visit.url), .text(visit.title), .whole(max(1, visit.count)), .number(last))
                 n += 1
             }
         }

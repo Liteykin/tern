@@ -10,6 +10,7 @@ enum Overlay: Equatable {
     case newSpace
     case editSpace(String)
     case welcome
+    case importBrowser(String?)
     case style(String)
     case icon(String)
     case feed

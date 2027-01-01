@@ -127,22 +127,25 @@ import WebKit
         // while preserving synthetic event locations when the real cursor did not move.
         let screenNow = NSEvent.mouseLocation
         let winPt = screenNow != anchorScreen ? window.convertPoint(fromScreen: screenNow) : anchorWindow
-        guard let primary = NSScreen.screens.first(where: { $0.frame.origin == .zero }) ?? NSScreen.screens.first else { return }
-
         guard
-            let cg = CGEvent(
-                scrollWheelEvent2Source: nil,
-                units: .pixel,
-                wheelCount: 2,
-                wheel1: Int32(clamping: dy),
-                wheel2: Int32(clamping: dx),
-                wheel3: 0)
+            let base = NSEvent.mouseEvent(
+                with: .mouseMoved,
+                location: winPt,
+                modifierFlags: [],
+                timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: window.windowNumber,
+                context: nil,
+                eventNumber: 0,
+                clickCount: 0,
+                pressure: 0),
+            let cg = base.cgEvent?.copy()
         else { return }
+        cg.type = .scrollWheel
+        cg.setIntegerValueField(.scrollWheelEventIsContinuous, value: 1)
         cg.setIntegerValueField(.scrollWheelEventPointDeltaAxis1, value: Int64(dy))
         cg.setIntegerValueField(.scrollWheelEventPointDeltaAxis2, value: Int64(dx))
         cg.setDoubleValueField(.scrollWheelEventFixedPtDeltaAxis1, value: Double(dy))
         cg.setDoubleValueField(.scrollWheelEventFixedPtDeltaAxis2, value: Double(dx))
-        cg.location = CGPoint(x: winPt.x, y: primary.frame.maxY - winPt.y)
         guard let event = NSEvent(cgEvent: cg) else { return }
 
         isDispatching = true

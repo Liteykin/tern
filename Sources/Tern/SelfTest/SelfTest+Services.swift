@@ -139,6 +139,10 @@ extension SelfTest {
         let n = logins.bring(
             "Title,URL,Username,Password,Notes\n\"Shop, the\",https://www.shop.example/in,ann,\"a\"\"b,c\",\"two\nlines\"\nNone,https://x.example,bo,,\n")
         await check("logins: an exported file can be brought in", n == 1 && vault.kept[Login(site: "shop.example", user: "ann")] == "a\"b,c")
+        let chromeN = logins.bring("\u{FEFF}name,url,username,password,note\nDev,https://www.chrome-import.example/login,mark,ch-pass,ok\n")
+        await check(
+            "logins: Chrome and BOM CSV files can be brought in",
+            chromeN == 1 && vault.kept[Login(site: "chrome-import.example", user: "mark")] == "ch-pass")
         let exported = logins.exportCSV()
         await check("logins: saved logins can be exported back to CSV", exported.contains("shop.example") && exported.contains("\"a\"\"b,c\""))
 

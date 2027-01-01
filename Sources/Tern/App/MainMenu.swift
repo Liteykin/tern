@@ -83,7 +83,7 @@ enum Keys {
                     plain("About Tern", #selector(NSApplication.orderFrontStandardAboutPanel(_:)))
                 ] + (Updates.shared.isOffered ? [plain("Check for Updates…", #selector(AppDelegate.checkForUpdates(_:)))] : []) + [
                     .separator(),
-                    item("Settings…", "settings", ","), item("Import from Arc", "import_arc"), .separator(), services, .separator(),
+                    item("Settings…", "settings", ","), item("Import from Another Browser…", "import_browser"), .separator(), services, .separator(),
                     plain("Hide Tern", #selector(NSApplication.hide(_:)), "h"),
                     plain("Hide Others", #selector(NSApplication.hideOtherApplications(_:)), "h", [.command, .option]),
                     plain("Show All", #selector(NSApplication.unhideAllApplications(_:))), .separator(),

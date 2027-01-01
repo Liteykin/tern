@@ -33,7 +33,7 @@ import WebKit
             if waiting.isEmpty || windows.isEmpty { newWindow(nil) }
             waiting.forEach(openFromOutside)
             waiting = []
-            if Core.shared.state.items.isEmpty, Core.hasArcData { windows.first?.model.overlay = .welcome }
+            if Core.shared.state.items.isEmpty, !Core.browserSources.isEmpty { windows.first?.model.overlay = .welcome }
         }
         // A loose schedule lets macOS wake the processor for several things at once.
         Timer.scheduledTimer(withTimeInterval: 600, repeats: true) { _ in

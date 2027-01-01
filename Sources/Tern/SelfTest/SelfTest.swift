@@ -84,15 +84,20 @@ import WebKit
         await check("a page loads and names its tab", core.state.items[first]?.tab?.title == "Tern test page")
         await check("the page fills its card", (w.page?.web.frame.width ?? 0) > 300 && w.page?.web.window === win)
         await check("high refresh rate is unlocked", w.page.map { !Engine.prefersNear60FPS(on: $0.web.configuration.preferences) } == true)
-        if let web = w.page?.web,
-            let primary = NSScreen.screens.first(where: { $0.frame.origin == .zero }) ?? NSScreen.screens.first,
-            let cg = CGEvent(scrollWheelEvent2Source: nil, units: .line, wheelCount: 1, wheel1: -3, wheel2: 0, wheel3: 0)
-        {
+        if let web = w.page?.web {
             _ = try? await web.evaluateJavaScript(
                 "document.body.style.height = '4000px'; window.scrollSteps = 0; addEventListener('scroll', () => window.scrollSteps++); 0")
             let pt = web.convert(NSPoint(x: web.bounds.midX, y: web.bounds.midY), to: nil)
-            cg.location = CGPoint(x: pt.x, y: primary.frame.maxY - pt.y)
-            if let ev = NSEvent(cgEvent: cg) { web.scrollWheel(with: ev) }
+            if let base = NSEvent.mouseEvent(
+                with: .mouseMoved, location: pt, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: win.windowNumber,
+                context: nil, eventNumber: 0, clickCount: 0, pressure: 0),
+                let cg = base.cgEvent?.copy()
+            {
+                cg.type = .scrollWheel
+                cg.setIntegerValueField(.scrollWheelEventIsContinuous, value: 0)
+                cg.setIntegerValueField(.scrollWheelEventDeltaAxis1, value: -3)
+                if let ev = NSEvent(cgEvent: cg) { web.scrollWheel(with: ev) }
+            }
             var steps = 0, offset = 0
             for _ in 0..<25 where !(steps > 3 && offset >= 80) {
                 try? await Task.sleep(for: .milliseconds(40))

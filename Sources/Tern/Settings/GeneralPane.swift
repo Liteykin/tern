@@ -46,16 +46,24 @@ struct GeneralPane: View {
                 )
                 SiteList(core: core)
             }
-            if Core.hasArcData || Core.hasSafariBookmarks || !Core.otherHistories.isEmpty {
-                Section("Bring over") {
-                    if Core.hasArcData { LabeledContent("Spaces, folders and tabs") { Button("From Arc") { importArc() } } }
-                    if Core.hasSafariBookmarks { LabeledContent("Bookmarks and Reading List") { Button("From Safari") { importSafariBookmarks() } } }
-                    if !Core.otherHistories.isEmpty {
-                        LabeledContent("History") {
-                            HStack {
-                                ForEach(Core.otherHistories, id: \.name) { h in
-                                    Button("From \(h.name)") { note = "Brought over \(core.importHistory(h.files)) pages." }
-                                }
+            Section("Bring over") {
+                LabeledContent("Bookmarks, history, and passwords") {
+                    Button("Import from Chrome, Safari, or Arc…") { openImporter(nil) }
+                }
+                if Core.hasArcData {
+                    LabeledContent("Arc Spaces, folders, and tabs") { Button("From Arc") { importArc() } }
+                }
+                if let chrome = Core.browserSource(id: "chrome"), chrome.hasBookmarks {
+                    LabeledContent("Chrome bookmarks") { Button("From Chrome") { importChromeBookmarks(chrome) } }
+                }
+                if Core.hasSafariBookmarks {
+                    LabeledContent("Safari bookmarks and Reading List") { Button("From Safari") { importSafariBookmarks() } }
+                }
+                if !Core.otherHistories.isEmpty {
+                    LabeledContent("History") {
+                        HStack {
+                            ForEach(Core.otherHistories, id: \.name) { h in
+                                Button("From \(h.name)") { note = "Brought over \(core.importHistory(h.files)) pages." }
                             }
                         }
                     }
@@ -82,6 +90,17 @@ struct GeneralPane: View {
             let new = try core.importSafariBookmarks()
             note = new.tabs == 0 ? "Your Safari bookmarks are already here." : "Brought over \(new.tabs) bookmarks in \(new.folders) folders."
         } catch { note = "Could not read Safari’s bookmarks: \(error.localizedDescription)" }
+    }
+    private func importChromeBookmarks(_ chrome: Core.BrowserSource) {
+        do {
+            let new = try core.importChromeBookmarks(from: chrome.bookmarkFiles, folderName: chrome.name)
+            note = new.tabs == 0 ? "Your Chrome bookmarks are already here." : "Brought over \(new.tabs) bookmarks in \(new.folders) folders."
+        } catch { note = "Could not read Chrome’s bookmarks: \(error.localizedDescription)" }
+    }
+    private func openImporter(_ browser: String?) {
+        let win = AppDelegate.shared.browserWindow(for: core)
+        win.bringForward()
+        win.model.overlay = .importBrowser(browser)
     }
     private func makeDefault() {
         Task {
