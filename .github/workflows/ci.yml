@@ -1,0 +1,116 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  # On `main`, every commit gets its result, because a release asks for it.
+  group: ci-${{ github.event_name == 'push' && github.sha || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # What a pull request has to test. On `main`, that is everything.
+  changes:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    outputs:
+      skip: ${{ steps.affected.outputs.skip || '[]' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - id: affected
+        if: github.event_name == 'pull_request'
+        run: |
+          docs_only=1
+          while IFS=$'\t' read -r status path; do
+            case "$status" in
+              A|M) ;;
+              *) docs_only=0; break ;;
+            esac
+            case "$path" in
+              docs/*|*.md) ;;
+              *) docs_only=0; break ;;
+            esac
+          done < <(git diff --name-status --no-renames HEAD^ HEAD)
+          if [ "$docs_only" = 1 ]; then
+            echo 'skip=["check","test","update"]' >> "$GITHUB_OUTPUT"
+          else
+            echo 'skip=[]' >> "$GITHUB_OUTPUT"
+          fi
+
+  check:
+    name: Build & Lint
+    needs: changes
+    if: ${{ !contains(fromJSON(needs.changes.outputs.skip), 'check') }}
+    runs-on: xcode-27
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check Swift code & formatting
+        run: swift run dev check
+      - name: Check installer syntax
+        run: sh -n scripts/install.sh
+
+  test:
+    name: Test (${{ matrix.suites }})
+    needs: changes
+    if: ${{ !contains(fromJSON(needs.changes.outputs.skip), 'test') }}
+    runs-on: xcode-27
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        suites:
+          - core basics web
+          - pointer windows extensions
+          - services extras assistants model
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build Tern.app
+        run: swift run dev build
+      - name: Run suites
+        run: swift run dev test ${{ matrix.suites }}
+        env:
+          TERN_LIMIT: 180
+
+  update:
+    name: Auto-Update Rehearsal
+    needs: changes
+    if: ${{ !contains(fromJSON(needs.changes.outputs.skip), 'update') }}
+    runs-on: xcode-27
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Rehearse update lifecycle
+        run: swift run dev rehearse
+
+  # The one check that `main` requires, so `needs` names every other job.
+  # It always runs, because GitHub takes a skipped check for a passed one.
+  ci:
+    if: always()
+    needs: [changes, check, test, update]
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    steps:
+      - name: Every job has passed, or had nothing to do
+        run: |
+          jq -e '(.changes.outputs.skip // "[]" | fromjson) as $skip
+            | map_values(.result)
+            | ., (to_entries | all(.value == "success" or (.value == "skipped" and IN(.key; $skip[]))))' <<< "$NEEDS"
+        env:
+          NEEDS: ${{ toJSON(needs) }}

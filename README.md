@@ -27,6 +27,7 @@ Tern works the way Arc did, with its own name, look and code. It is one native p
 - **History you can describe.** Finds pages by their words and by what they were about.
 - **On-device intelligence.** Summaries, translation, questions about a page and tidy tabs, with Apple's own models. Works with Siri, Spotlight and Shortcuts.
 - **Made for agents.** Claude Code, Codex, OpenCode and others can drive the browser over MCP, and Tern can use the tools of other MCP servers.
+- **Native iCloud sync.** Sync Spaces, tabs, folders, archive, history, notes, and end-to-end encrypted passwords natively through iCloud Drive (or iCloud Keychain when entitled), plus automatic Safari iCloud history and bookmarks import.
 - **Light on memory.** Pages out of sight go to sleep, and come back where you left them.
 
 <div align="center">
@@ -34,13 +35,27 @@ Tern works the way Arc did, with its own name, look and code. It is one native p
 <img src="docs/images/search.png" width="860" alt="The search bar in the middle of the window, offering an open tab and a web search for the word light">
 </div>
 
-## Get started
+## Install
 
-You need Xcode 27. This builds `build/Tern.app` and opens it:
+### One-line installer
 
-```bash
-swift run dev build && open build/Tern.app
+Downloads the latest verified GitHub release (checking `SHA256SUMS` and code signature), or builds from source if no release is published yet:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/Liteykin/tern/main/scripts/install.sh | sh
 ```
+
+### Build and install from source
+
+You need Xcode 27 (Swift 6.4). This builds, signs with your local Apple certificate when available so macOS preserves permissions and Keychain access, installs into `/Applications/Tern.app`, and opens Tern:
+
+```sh
+just run
+# or without just:
+swift run dev install --open
+```
+
+To build without installing, run `just build && open build/Tern.app`, or build a local drag-and-drop disk image with `just dmg`. [More about installing](docs/install.md), including Homebrew and provenance verification.
 
 Some features ask for a newer system than macOS 14:
 
@@ -48,21 +63,35 @@ Some features ask for a newer system than macOS 14:
 |---|---|
 | Translation | macOS 15 |
 | Extensions | macOS 15.4 |
-| Summaries, questions and tidy tabs | macOS 26 with Apple Intelligence |
+| Summaries, questions, tidy tabs, and Credential Exchange | macOS 26 with Apple Intelligence |
 | Descriptions of pictures, and Siri's own search | macOS 27 |
+
+## Native iCloud Sync
+
+Open **Settings → iCloud** to opt in per category:
+
+- **Spaces, tabs, folders, archive, and settings** sync natively through Apple's CloudDocs daemon (iCloud Drive, or a dedicated iCloud Container when provisioned) with deterministic conflict-free merging and deletion tombstones.
+- **Browsing history and notes** sync per-device snapshots (`history/<device-id>.json`) and timestamped note files so multiple Macs never corrupt SQLite or overwrite each other.
+- **Saved passwords** automatically use **Apple iCloud Keychain** (`kSecAttrSynchronizable`) when the app is signed with a provisioning profile carrying `keychain-access-groups`, or an **AES-256-GCM end-to-end encrypted vault** (`passwords.vault`, PBKDF2-HMAC-SHA256 600,000 iterations or 256-bit Keychain-stored sync key) in iCloud Drive otherwise.
+- **Safari & Apple Passwords:** import Safari bookmarks, Reading List, and iCloud-synced Safari history (`~/Library/Safari/History.db`) once or automatically, and transfer credentials with Apple Passwords via macOS 26+ Credential Exchange or CSV. Direct system Passkeys and Safari AutoFill still require Apple's private browser entitlements (`com.apple.developer.web-browser.public-key-credential`).
 
 ## Development
 
-There are no scripts and no other tools to install. Everything goes through `dev`, which is written in Swift too:
+Everything goes through `dev`, written in Swift, with [just](https://just.systems) recipes matching [Typhon](https://github.com/Liteykin/typhon):
 
-| Command | What it does |
-|---|---|
-| `swift run dev build` | Builds the app |
-| `swift run dev test` | Runs every test, or only the suites you name: `test pointer web` |
-| `swift run dev check` | Compiles everything and checks the code style |
-| `swift run dev format` | Fixes the code style |
-| `swift run dev measure` | Shows what browsing costs in memory and processor time |
-| `swift run dev help` | Lists the rest |
+| `just` recipe | Underlying command | What it does |
+|---|---|---|
+| `just run` | `swift run dev install --open` | Builds, signs, installs to `/Applications`, and opens Tern |
+| `just install` | `swift run dev install` | Builds, signs, and installs to `/Applications` |
+| `just build` | `swift run dev build` | Builds `build/Tern.app` |
+| `just dmg` | `swift run dev dmg` | Builds a local drag-and-drop DMG in `dist/` |
+| `just doctor` | `swift run dev doctor` | Checks toolchain, signing, iCloud Drive, and Safari access |
+| `just test` | `swift run dev test` | Runs every test, or only the suites you name: `just test core services` |
+| `just check` | `swift run dev check` | Compiles everything, runs strict `swift format lint`, and checks scripts |
+| `just format` | `swift run dev format` | Formats all Swift code |
+| `just rehearse` | `swift run dev rehearse` | Plays a full local auto-update rehearsal |
+| `just measure` | `swift run dev measure` | Shows what browsing costs in memory and processor time |
+| `just` | `just --list` | Lists all recipes |
 
 The tests need no network. They check the core, then drive the real app through nine suites against pages served from your Mac. To try something without touching your own tabs and logins, start the app with another profile:
 
@@ -86,13 +115,16 @@ docs              Extensions, what matches Arc, and releasing
 
 ## Privacy
 
-Everything stays on your Mac: tabs, history and notes in `~/Library/Application Support/Tern`, passwords in the Keychain. There is no account and no tracking. Searching history by meaning stores a list of numbers for each page, never its text, and clearing the history removes them.
+By default everything stays on your Mac: tabs, history and notes in `~/Library/Application Support/Tern`, passwords in the Keychain. There is no account and no tracking. Searching history by meaning stores a list of numbers for each page, never its text, and clearing the history removes them. When you opt into **Settings → iCloud**, sync data travels exclusively through your own Apple iCloud account; synced passwords are always encrypted before leaving your Mac.
 
 ## More
 
+- [Installing](docs/install.md): one-line installer, Homebrew, source builds, and provenance verification
 - [Extensions](docs/extensions.md): where they come from, and what WebKit cannot run
 - [Tern and Arc](docs/arc-parity.md): what matches, and what is missing
-- [Releasing](docs/releasing.md): signing, publishing and updates
+- [Releasing](docs/releasing.md): signing, notarization, SLSA provenance, and updates
+- [Security](SECURITY.md): cryptographic model and vulnerability reporting
+- [Contributing](CONTRIBUTING.md) and [AGENTS.md](AGENTS.md)
 - [What is new](CHANGELOG.md)
 
 Tern is an independent project. It is not connected to The Browser Company, and contains none of Arc's code or artwork.

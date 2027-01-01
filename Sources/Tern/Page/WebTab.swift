@@ -165,7 +165,10 @@ enum Opening { case here, foreground, background, preview, window }
             guard let self, let core = self.core else { return }
             if self.isListed { core.change { $0.items[self.id]?.tab?.title = t } }
             Media.shared.refresh(self.id)
-            if !core.isPrivate, let u = self.web.url?.absoluteString { core.history.retitle(u, t) }
+            if !core.isPrivate, let u = self.web.url?.absoluteString {
+                core.history.retitle(u, t)
+                if core === Core.shared { ICloudSync.shared.scheduleHistorySync() }
+            }
         }
         titleTask = work
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.4, execute: work)
@@ -288,6 +291,7 @@ enum Opening { case here, foreground, background, preview, window }
         guard let core, let u = w.url, ["http", "https"].contains(u.scheme ?? "") else { return }
         if !core.isPrivate {
             core.history.visit(u.absoluteString, title: w.title ?? "")
+            if core === Core.shared { ICloudSync.shared.scheduleHistorySync() }
             if #available(macOS 15.4, *) { Extensions.shared.visited(u, title: w.title ?? "") }
             PageMemory.shown(self)
         }

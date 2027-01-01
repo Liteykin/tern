@@ -15,10 +15,8 @@ Copies built from source look for nothing, because `release.conf` names no repos
 
 These choices are hard to undo, so make them first.
 
-1. **Choose a licence** and add it as `LICENSE`.
-2. **Choose the app's identity**, such as `org.example.tern`, and put it in `release.conf` as `TERN_ID`. macOS ties permissions, website logins and saved passwords to it. Changing it later signs everyone out. Your own copy uses `local.tern.browser`, so you will have to sign in again after this change.
-3. **Put the repository** in `release.conf` as `TERN_REPO`, written `owner/name`.
-4. **Make the update key.** This prints the public half, which goes in `release.conf` as `TERN_PUBLIC_KEY`:
+1. **Verify `LICENSE` and `release.conf`** (`TERN_ID = com.liteykin.tern`, `TERN_REPO = Liteykin/tern`). macOS ties permissions, website logins and saved passwords to `TERN_ID`, so do not change it after shipping.
+2. **Make the update key.** This prints the public half, which goes in `release.conf` as `TERN_PUBLIC_KEY`:
 
    ```bash
    swift run dev new-key ~/tern-update.key
@@ -26,8 +24,8 @@ These choices are hard to undo, so make them first.
 
    Keep the file in a password manager, and never in the repository. Whoever has it can send an app to everyone who uses Tern. If it is lost, existing copies can never update again.
 
-5. **Get a Developer ID certificate.** It needs a paid [Apple Developer membership](https://developer.apple.com/programs/). Without one, macOS blocks the app for everyone who downloads it, and may ask for permissions and Keychain access again after each update.
-6. **Add an environment** called `release` under Settings → Environments. Give it yourself as required reviewer if you want to approve each release by hand. Put these secrets in it:
+3. **Get a Developer ID certificate.** It needs a paid [Apple Developer membership](https://developer.apple.com/programs/). Without one, macOS blocks the app for everyone who downloads it, and may ask for permissions and Keychain access again after each update.
+4. **Add an environment** called `release` under Settings → Environments. Give it yourself as required reviewer if you want to approve each release by hand. Put these secrets in it:
 
 | Secret | What it is |
 |---|---|
@@ -38,7 +36,18 @@ These choices are hard to undo, so make them first.
 | `APPLE_NOTARY_ID` | That key's ID |
 | `APPLE_NOTARY_ISSUER` | The issuer ID shown beside it |
 
-To publish without a certificate anyway, set the variable `TERN_UNSIGNED` to `yes`.
+To publish without a certificate anyway, set the variable `TERN_UNSIGNED` to `yes`, or dispatch the `Release` workflow manually with `unsigned: true`.
+
+## Artifacts and Provenance
+
+Every release publishes:
+
+- `Tern-<version>.dmg` — universal (`arm64` + `x86_64`) drag-and-drop disk image
+- `Tern-<version>.zip` — universal archive consumed by in-app auto-updates and `scripts/install.sh`
+- `update.json` — Ed25519-signed release manifest
+- `SHA256SUMS` — SHA-256 digests for all archives
+- `tern.rb` — generated Homebrew Cask formula for the release
+- GitHub SLSA Build Provenance Attestations (`gh attestation verify Tern-*.dmg --repo Liteykin/tern`)
 
 ## Each release
 

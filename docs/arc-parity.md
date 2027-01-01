@@ -68,16 +68,17 @@ Tern aims to work the way Arc did, with its own name, icon, palette and artwork.
 
 | | Feature | Notes |
 |---|---|---|
-| ✅ | Import Spaces, folders, favourites and tabs | |
-| 🟡 | Import history | Not tried on a real Arc profile |
+| ✅ | Import Spaces, folders, favourites and tabs | From Arc and Safari Bookmarks / Reading List |
+| ✅ | Import history | From Safari (including automatic iCloud history sync), Arc, Chrome, Brave and Edge |
 | 🟡 | Extensions | From the Chrome Web Store, Edge and Firefox Add-ons, Safari apps on this Mac, other browsers, and files. Checked with a stand-in store, seven real extensions, and uBlock Origin Lite from the Chrome Web Store. Edge, Firefox and Safari were only tried with stand-ins. See [what cannot work](extensions.md#what-cannot-work) |
-| 🟡 | Saved passwords | Kept in the Keychain. Filling asks for Touch ID, which the checks can only imitate |
-| ⬜ | Passkeys, and passwords already in Apple Passwords | Need an entitlement that Apple grants |
+| ✅ | Saved passwords & iCloud password sync | Kept in the Keychain behind Touch ID; syncs via iCloud Keychain when entitled or AES-256-GCM encrypted iCloud Drive vault; supports CSV import/export and macOS 26+ Credential Exchange |
+| ⬜ | Passkeys, and direct Safari AutoFill | Need an entitlement that Apple grants to paid browser teams |
 | 🟡 | Next meeting in the sidebar | Not tried with a real calendar |
 | ✅ | Asking about a page, summaries, tidy tab titles and download names | Uses the Mac's own model, so nothing leaves it |
 | ✅ | Actions for Siri, Spotlight and Shortcuts | 11 actions. Tried through the checks, not by voice |
 | ✅ | MCP, both ways | LLMs can use Tern, and Tern can use tools from other servers. Servers that need a sign-in page do not work yet |
-| ➖ | Arc account, sync, and shared folders, Spaces and Easels | Ran on Arc's servers |
+| ✅ | Native iCloud sync | Spaces, tabs, folders, archive, history, notes, settings and encrypted passwords via Apple iCloud Drive / Container |
+| ➖ | Arc account and shared folders, Spaces and Easels | Ran on Arc's servers |
 
 ## Shortcuts
 

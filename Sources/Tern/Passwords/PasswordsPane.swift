@@ -29,6 +29,12 @@ struct PasswordsPane: View {
                         Core.shared.save(s)
                     })
                 Text("Kept in this Mac’s Keychain and filled after Touch ID.").font(.caption).foregroundStyle(.secondary)
+                LabeledContent("Apple Passwords & iCloud") {
+                    HStack(spacing: 8) {
+                        Button("Open Passwords App") { openApplePasswords() }
+                        Button("iCloud Sync…") { SettingsTabs.show("iCloud") }
+                    }
+                }
             }
             Section("Saved in Tern") { if logins.list == nil { locked } else { list } }
         }
@@ -61,6 +67,12 @@ struct PasswordsPane: View {
             HStack {
                 TextField("Find", text: $find, prompt: Text("Find a site or user name")).labelsHidden().textFieldStyle(.roundedBorder)
                 Button("Import…") { bring() }
+                Menu("Export") {
+                    Button("Export CSV…") { exportCSV() }
+                    if #available(macOS 26.0, *) {
+                        Button("Transfer to Apple Passwords…") { Task { await exportNative() } }
+                    }
+                }
                 Button("Lock") { logins.lock() }
             }
             ScrollView {
@@ -125,5 +137,34 @@ struct PasswordsPane: View {
         let n = logins.bring(text)
         logins.refresh()
         note = n == 0 ? "No logins were found in that file." : "Brought over \(n) logins. The file still holds them in plain text, so delete it now."
+    }
+    private func exportCSV() {
+        let p = NSSavePanel()
+        p.allowedContentTypes = [.commaSeparatedText]
+        p.nameFieldStringValue = "Tern Passwords.csv"
+        guard p.runModal() == .OK, let u = p.url else { return }
+        do {
+            try Data(logins.exportCSV().utf8).write(to: u, options: .atomic)
+            note = "Exported logins as CSV. Import into Apple Passwords, then delete the plain-text file."
+        } catch {
+            note = "Could not write CSV: \(error.localizedDescription)"
+        }
+    }
+    @available(macOS 26.0, *)
+    private func exportNative() async {
+        guard let window = NSApp.keyWindow else { return }
+        do {
+            let count = try await logins.exportToApplePasswords(anchor: window)
+            note = count == 0 ? "There are no logins to transfer." : "Transferred \(count) logins via Credential Exchange."
+        } catch {
+            note = "Could not transfer credentials: \(error.localizedDescription)"
+        }
+    }
+    private func openApplePasswords() {
+        if let app = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.Passwords") {
+            NSWorkspace.shared.openApplication(at: app, configuration: .init())
+        } else if let url = URL(string: "x-apple.systempreferences:com.apple.Passwords-Settings.extension") {
+            NSWorkspace.shared.open(url)
+        }
     }
 }

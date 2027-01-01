@@ -30,6 +30,7 @@ struct PrivacyPane: View {
     private func clearHistory() async {
         guard await sure("Clear all history?", "Your tabs and archive stay. This cannot be undone.") else { return }
         core.history.clear()
+        ICloudSync.shared.scheduleHistorySync()
         note = "History cleared."
     }
     private func clearSites() async {

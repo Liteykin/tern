@@ -42,6 +42,14 @@ package struct BrowserSettings: Codable, Hashable, Sendable {
     package var memory = "balanced"
     /// Look for new versions once a day.
     package var updates = true
+    /// Sync Spaces, tabs, folders, archive and settings through iCloud.
+    package var iCloudSync = false
+    /// Sync browsing history and notes through iCloud.
+    package var iCloudHistory = false
+    /// Sync saved passwords through iCloud (iCloud Keychain when entitled, otherwise end-to-end encrypted in iCloud Drive).
+    package var iCloudPasswords = false
+    /// Periodically bring in iCloud-synced Safari history from this Mac.
+    package var syncSafariHistory = false
     /// Shortcuts the user changed, by command name.
     package var shortcuts: [String: String] = [:]
 
@@ -66,6 +74,10 @@ package struct BrowserSettings: Codable, Hashable, Sendable {
         case tidyDownloads = "tidy_downloads"
         case linkSummaries = "link_summaries"
         case pageMemory = "page_memory"
+        case iCloudSync = "icloud_sync"
+        case iCloudHistory = "icloud_history"
+        case iCloudPasswords = "icloud_passwords"
+        case syncSafariHistory = "sync_safari_history"
     }
 
     package init(from decoder: any Decoder) throws {
@@ -97,6 +109,10 @@ package struct BrowserSettings: Codable, Hashable, Sendable {
         try read(.assistants, &assistants)
         try read(.memory, &memory)
         try read(.updates, &updates)
+        try read(.iCloudSync, &iCloudSync)
+        try read(.iCloudHistory, &iCloudHistory)
+        try read(.iCloudPasswords, &iCloudPasswords)
+        try read(.syncSafariHistory, &syncSafariHistory)
         try read(.shortcuts, &shortcuts)
     }
 }

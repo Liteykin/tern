@@ -1,4 +1,5 @@
 import AppKit
+import AuthenticationServices
 import CoreSpotlight
 import Observation
 import SwiftUI
@@ -69,6 +70,7 @@ import WebKit
         }
         Assistant.shared.listen(s.assistants != "off")
         Updates.shared.follow(s.updates)
+        ICloudSync.shared.applySettings()
         Media.shared.listen(s.musicApps)
         for little in LittleTern.open { little.waitToClose() }
         if s.calendar { Task { _ = await Agenda.shared.start() } } else { Agenda.shared.stop() }
@@ -86,6 +88,7 @@ import WebKit
 
     func applicationWillTerminate(_ n: Notification) {
         for little in LittleTern.open { little.putAway(auto: false) }
+        ICloudSync.shared.flushOnQuit()
         Core.shared.quit()
         if #available(macOS 15.4, *), !Extensions.shared.all.isEmpty { Extensions.shared.save() }
         Servers.shared.quit()
@@ -105,8 +108,19 @@ import WebKit
         if ready { web.forEach(openFromOutside) } else { waiting += web }
     }
 
-    /// Pages handed over from another device, and tabs found with Spotlight.
+    /// Pages handed over from another device, tabs found with Spotlight, and macOS 26+ Credential Exchange imports.
     func application(_ a: NSApplication, continue activity: NSUserActivity, restorationHandler: @escaping ([any NSUserActivityRestoring]) -> Void) -> Bool {
+        if #available(macOS 26.0, *), activity.activityType == ASCredentialExchangeActivity {
+            Task {
+                do {
+                    let count = try await Passwords.shared.importFromCredentialExchange(activity)
+                    browserWindow(for: .shared).model.say(count == 0 ? "No passwords were imported." : "Imported \(count) logins from Apple Passwords.")
+                } catch {
+                    browserWindow(for: .shared).model.say("Credential import failed: \(error.localizedDescription)")
+                }
+            }
+            return true
+        }
         if activity.activityType == CSSearchableItemActionType, let id = activity.userInfo?[CSSearchableItemActivityIdentifier] as? String,
             let space = Core.shared.state.space(showing: id)
         {

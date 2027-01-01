@@ -1,0 +1,67 @@
+name: Pull request
+
+on:
+  pull_request:
+    types: [opened, edited, reopened, synchronize]
+
+permissions: {}
+
+concurrency:
+  group: pull-request-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  message:
+    permissions:
+      pull-requests: read
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    env:
+      TITLE: ${{ github.event.pull_request.title }}
+      TEXT: ${{ github.event.pull_request.body }}
+    steps:
+      - name: The title is a conventional commit
+        run: |
+          types='feat|fix|perf|refactor|test|docs|build|ci|chore|revert'
+          if ! printf '%s\n' "$TITLE" | grep -qE "^($types)(\([a-z0-9-]+\))?!?: [^ ].*[^.]$"; then
+            echo '::error::Write the title like "fix(sync): what it does", see CONTRIBUTING.md'
+            exit 1
+          fi
+      # GitHub adds the co-authors of the commits below the text when it merges, and counts them there.
+      - name: Everyone who worked on it is named once
+        env:
+          GH_TOKEN: ${{ github.token }}
+          COMMITS: repos/${{ github.repository }}/pulls/${{ github.event.pull_request.number }}/commits
+        run: |
+          people() {
+            grep -iE '^co-authored-by: [^<>]+ <[^<> ]+@[^<> ]+>[[:space:]]*$' | grep -oE '<.+>' | tr '[:upper:]' '[:lower:]' | sort -u
+          }
+          # What stands in a block of code is an example.
+          TEXT=$(printf '%s\n' "$TEXT" | sed '/^ *```/,/^ *```/d')
+          text=$(printf '%s\n' "$TEXT" | people || true)
+          commits=$(gh api --paginate "$COMMITS" --jq '.[].commit.message')
+          commits=$(printf '%s\n' "$commits" | people || true)
+          if [ "$(printf '%s\n' "$TEXT" | grep -ciE '^[[:space:]]*co-authored-by:')" -gt 1 ]; then
+            echo '::error::Name only yourself in the text. Everyone else, AI too, belongs in the commits, see CONTRIBUTING.md'
+            exit 1
+          fi
+          # Addresses starting with `noreply@` or ending with `[bot]@users.noreply.github.com` belong to AI models/bots; the other stands in the template.
+          if [ -z "$text" ] || printf '%s\n' "$text" | grep -qE '^<(noreply@|you@users\.noreply\.github\.com>|.*\[bot\]@users\.noreply\.github\.com>)'; then
+            echo '::error::End the text with "Co-authored-by: Your Name <address>", and name yourself there, see CONTRIBUTING.md'
+            exit 1
+          fi
+          # Verify commit co-authors use an exact model name and verified provider/bot address.
+          commit_lines=$(gh api --paginate "$COMMITS" --jq '.[].commit.message' | grep -iE '^co-authored-by:' || true)
+          if printf '%s\n' "$commit_lines" | grep -qiE '<noreply@google\.com>'; then
+            echo '::error::Use <176961590+gemini-code-assist[bot]@users.noreply.github.com> for Gemini co-authors, see CONTRIBUTING.md'
+            exit 1
+          fi
+          if printf '%s\n' "$commit_lines" | grep -qiE '^co-authored-by:[[:space:]]*(gemini|claude|openai|gpt|codex|chatgpt)[[:space:]]*<'; then
+            echo '::error::Name the specific AI model version (e.g. "Claude Opus 5.6", "GPT-6.3 Astra", or "Gemini Neon"), not only the family name, see CONTRIBUTING.md'
+            exit 1
+          fi
+          twice=$(comm -12 <(echo "$text") <(echo "$commits"))
+          if [ -n "$twice" ]; then
+            echo "::error::Take $twice out of the text: the commits name them already, and GitHub adds that"
+            exit 1
+          fi

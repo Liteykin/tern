@@ -25,8 +25,7 @@ struct AppBundle {
         let sdk = try await Shell.text(["xcrun", "--show-sdk-version"])
         try await Shell.text(["vtool", "-set-build-version", "macos", Self.oldest, sdk, "-replace", "-output", program.path, program.path])
 
-        let icon = extras.appending(path: "Tern.icns")
-        if !files.fileExists(atPath: icon.path) { try AppIcon.write(to: icon) }
+        try AppIcon.write(to: extras.appending(path: "Tern.icns"))
         try describe()
         do { try await describeActions(products, extras) } catch {
             print("Shortcuts actions were not added, which needs all of Xcode: \(error.localizedDescription)")

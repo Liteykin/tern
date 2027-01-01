@@ -46,9 +46,10 @@ struct GeneralPane: View {
                 )
                 SiteList(core: core)
             }
-            if Core.hasArcData || !Core.otherHistories.isEmpty {
+            if Core.hasArcData || Core.hasSafariBookmarks || !Core.otherHistories.isEmpty {
                 Section("Bring over") {
                     if Core.hasArcData { LabeledContent("Spaces, folders and tabs") { Button("From Arc") { importArc() } } }
+                    if Core.hasSafariBookmarks { LabeledContent("Bookmarks and Reading List") { Button("From Safari") { importSafariBookmarks() } } }
                     if !Core.otherHistories.isEmpty {
                         LabeledContent("History") {
                             HStack {
@@ -75,6 +76,12 @@ struct GeneralPane: View {
             let new = try core.importArc()
             note = new.spaces == 0 ? "Your Arc Spaces are already here." : "Brought over \(new.tabs) tabs and \(new.folders) folders."
         } catch { note = "Could not read Arc’s sidebar: \(error.localizedDescription)" }
+    }
+    private func importSafariBookmarks() {
+        do {
+            let new = try core.importSafariBookmarks()
+            note = new.tabs == 0 ? "Your Safari bookmarks are already here." : "Brought over \(new.tabs) bookmarks in \(new.folders) folders."
+        } catch { note = "Could not read Safari’s bookmarks: \(error.localizedDescription)" }
     }
     private func makeDefault() {
         Task {

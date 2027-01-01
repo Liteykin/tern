@@ -139,6 +139,8 @@ extension SelfTest {
         let n = logins.bring(
             "Title,URL,Username,Password,Notes\n\"Shop, the\",https://www.shop.example/in,ann,\"a\"\"b,c\",\"two\nlines\"\nNone,https://x.example,bo,,\n")
         await check("logins: an exported file can be brought in", n == 1 && vault.kept[Login(site: "shop.example", user: "ann")] == "a\"b,c")
+        let exported = logins.exportCSV()
+        await check("logins: saved logins can be exported back to CSV", exported.contains("shop.example") && exported.contains("\"a\"\"b,c\""))
 
         // Sites searched from the bar show their own icon, found without opening them
         let named = Icons.link(

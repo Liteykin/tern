@@ -1,0 +1,28 @@
+name: Bug Report
+description: Report broken behavior, crashes, or regressions in Tern
+labels: ["bug"]
+body:
+  - type: textarea
+    id: summary
+    attributes:
+      label: What happened
+      description: Clear description of the bug and what you expected instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open Tern
+        2. ...
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Environment
+      description: Output of `swift run dev doctor` or macOS + Tern version.
+      placeholder: macOS 27.3 (arm64), Tern 0.2.0
+    validations:
+      required: true

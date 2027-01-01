@@ -44,11 +44,13 @@ import TernCore
 extension Core {
     /// Views are told once, when all of the edit is done, and not at all if it came to nothing.
     @discardableResult func change<Result>(_ edit: (inout BrowserState) -> Result) -> Result {
+        let previous = state
         var next = state
         let result = edit(&next)
-        if next != state {
+        if next != previous {
             state = next
             saveSoon()
+            if self === Core.shared, !isPrivate { ICloudSync.shared.noteLocalStateChange(from: previous, to: next) }
         }
         return result
     }
@@ -86,6 +88,7 @@ extension Core {
         guard state.items[id]?.isNote == true else { return }
         history.setNote(id, body)
         change { $0.items[id]?.note?.title = String(title.prefix(120)) }
+        if self === Core.shared, !isPrivate { ICloudSync.shared.scheduleHistorySync() }
     }
 }
 
@@ -106,20 +109,41 @@ extension Core {
 extension Core {
     static let arcFile = URL.applicationSupportDirectory.appending(path: "Arc/StorableSidebar.json")
     static var hasArcData: Bool { FileManager.default.isReadableFile(atPath: arcFile.path) }
+    static let safariBookmarksFile = URL.libraryDirectory.appending(path: "Safari/Bookmarks.plist")
+    static var hasSafariBookmarks: Bool { FileManager.default.isReadableFile(atPath: safariBookmarksFile.path) }
 
     func importArc() throws -> ArcImport.Report {
         let arc = try ArcImport(Data(contentsOf: Self.arcFile))
         return change { arc.merge(into: &$0) }
     }
 
-    /// Browsers on this Mac whose history can be brought over, with the files that hold it.
-    static let otherHistories: [(name: String, files: [URL])] =
-        [("Arc", "Arc/User Data"), ("Chrome", "Google/Chrome"), ("Brave", "BraveSoftware/Brave-Browser"), ("Edge", "Microsoft Edge")].compactMap { name, path in
-            let profiles =
-                (try? FileManager.default.contentsOfDirectory(at: .applicationSupportDirectory.appending(path: path), includingPropertiesForKeys: nil)) ?? []
-            let files = profiles.map { $0.appending(path: "History") }.filter { FileManager.default.isReadableFile(atPath: $0.path) }
-            return files.isEmpty ? nil : (name, files)
-        }
+    func importSafariBookmarks() throws -> SafariImport.Report {
+        let safari = try SafariImport(Data(contentsOf: Self.safariBookmarksFile))
+        return change { safari.merge(into: &$0) }
+    }
 
-    func importHistory(_ files: [URL]) -> Int { files.reduce(0) { $0 + history.add(from: $1) } }
+    /// Browsers on this Mac whose history can be brought over, with the files that hold it.
+    static var otherHistories: [(name: String, files: [URL])] {
+        var found: [(name: String, files: [URL])] = []
+        let safari = URL.libraryDirectory.appending(path: "Safari/History.db")
+        if FileManager.default.isReadableFile(atPath: safari.path) { found.append(("Safari", [safari])) }
+        found +=
+            [("Arc", "Arc/User Data"), ("Chrome", "Google/Chrome"), ("Brave", "BraveSoftware/Brave-Browser"), ("Edge", "Microsoft Edge")].compactMap {
+                name, path in
+                let profiles =
+                    (try? FileManager.default.contentsOfDirectory(at: .applicationSupportDirectory.appending(path: path), includingPropertiesForKeys: nil))
+                    ?? []
+                let files = profiles.map { $0.appending(path: "History") }.filter { FileManager.default.isReadableFile(atPath: $0.path) }
+                return files.isEmpty ? nil : (name, files)
+            }
+        return found
+    }
+
+    func importHistory(_ files: [URL]) -> Int {
+        let count = files.reduce(0) { sum, file in
+            sum + (file.pathExtension == "db" ? history.addFromSafari(file: file) : history.add(from: file))
+        }
+        if count > 0, self === Core.shared, !isPrivate { ICloudSync.shared.scheduleHistorySync() }
+        return count
+    }
 }
