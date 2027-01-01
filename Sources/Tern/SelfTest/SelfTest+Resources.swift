@@ -39,10 +39,10 @@ extension SelfTest {
             await report("8 pages")
             await pause(34)
             await report("half a minute later")
-            for t in core.pool.live.values where t !== w.page { t.lastShown = Date(timeIntervalSinceNow: -601) }
+            for t in core.pool.live.values where t !== w.page { t.lastShown = Date(timeIntervalSinceNow: -3601) }
             core.pool.trim()
             await pause(3)
-            await report("ten minutes later")
+            await report("an hour later")
         case "going-back":
             for n in 0..<6 {
                 if n == 0 {
@@ -57,10 +57,10 @@ extension SelfTest {
             w.open(address(9, "localhost"), .foreground)
             await ready()
             await report("another tab in front")
-            for t in core.pool.live.values where t !== w.page { t.lastShown = Date(timeIntervalSinceNow: -61) }
+            for t in core.pool.live.values where t !== w.page { t.lastShown = Date(timeIntervalSinceNow: -301) }
             core.pool.trim()
             await pause(2)
-            await report("a minute later")
+            await report("five minutes later")
             for id in w.space.today { w.close(id) }
             await pause(2)
             await report("every tab closed")

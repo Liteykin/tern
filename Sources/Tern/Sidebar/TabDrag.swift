@@ -95,7 +95,7 @@ struct RowDrop: DropDelegate {
                 }
                 let to: Place = e == .inside ? .folder(id) : place
                 let at = e == .inside ? win.core.state.items[id]?.children.count ?? 0 : index + (e == .after ? 1 : 0)
-                withAnimation(.snappy(duration: 0.2)) {
+                let finishDrop = {
                     win.core.change { $0.move(moving, to: to, at: at) }
                     // The rest follow the tab that was held, in the order they had.
                     var last = moving
@@ -108,6 +108,12 @@ struct RowDrop: DropDelegate {
                     Drag.shared.end()
                     win.marked = []
                     if case .pinned = to { ([moving] + others).forEach(win.core.tidy) }
+                }
+                // A single tab dropping into an open gap replaces equal padding in place without competing spring curves.
+                if e != .inside, others.isEmpty, Drag.shared.gap != nil {
+                    finishDrop()
+                } else {
+                    withAnimation(.snappy(duration: 0.2)) { finishDrop() }
                 }
                 return true
             }

@@ -148,7 +148,9 @@ extension SelfTest {
         let landed = held.drop()
         await check("drag: the tab lands in the gap", landed && list() == ["Rope store", "Lighthouse", "Ferry", "Harbour"])
         await settle()
-        await check("drag: the gap closes and the row returns", Drag.shared.id == nil && held.places.filter { $0.height == 34 }.count == tall)
+        await check(
+            "drag: the gap closes and the row returns (\(held.places.map { Int($0.height.rounded()) }))",
+            Drag.shared.id == nil && held.places.filter { $0.height == 34 }.count == tall)
 
         // The middle of a tab takes the dragged one in, and the tab aimed at does not move on the way there
         await pick(row[2])

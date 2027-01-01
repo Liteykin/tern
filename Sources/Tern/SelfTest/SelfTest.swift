@@ -83,6 +83,25 @@ import WebKit
         let first = w.selectedID ?? ""
         await check("a page loads and names its tab", core.state.items[first]?.tab?.title == "Tern test page")
         await check("the page fills its card", (w.page?.web.frame.width ?? 0) > 300 && w.page?.web.window === win)
+        await check("high refresh rate is unlocked", w.page.map { !Engine.prefersNear60FPS(on: $0.web.configuration.preferences) } == true)
+        if let web = w.page?.web,
+            let primary = NSScreen.screens.first(where: { $0.frame.origin == .zero }) ?? NSScreen.screens.first,
+            let cg = CGEvent(scrollWheelEvent2Source: nil, units: .line, wheelCount: 1, wheel1: -3, wheel2: 0, wheel3: 0)
+        {
+            _ = try? await web.evaluateJavaScript(
+                "document.body.style.height = '4000px'; window.scrollSteps = 0; addEventListener('scroll', () => window.scrollSteps++); 0")
+            let pt = web.convert(NSPoint(x: web.bounds.midX, y: web.bounds.midY), to: nil)
+            cg.location = CGPoint(x: pt.x, y: primary.frame.maxY - pt.y)
+            if let ev = NSEvent(cgEvent: cg) { web.scrollWheel(with: ev) }
+            var steps = 0, offset = 0
+            for _ in 0..<25 where !(steps > 3 && offset >= 80) {
+                try? await Task.sleep(for: .milliseconds(40))
+                steps = (try? await web.evaluateJavaScript("window.scrollSteps")) as? Int ?? 0
+                offset = (try? await web.evaluateJavaScript("Math.round(window.scrollY)")) as? Int ?? 0
+            }
+            await check("mouse wheel scrolls smoothly across frames (\(steps) steps, \(offset) px)", steps > 3 && offset >= 80)
+            _ = try? await web.evaluateJavaScript("window.scrollTo(0, 0); document.body.style.height = ''; 0")
+        }
 
         await click(w, "same")
         await check("a link opens in the same tab", w.selectedID == first && w.page?.url?.lastPathComponent == "second.html")

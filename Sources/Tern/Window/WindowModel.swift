@@ -226,6 +226,7 @@ enum LibraryTab: String, CaseIterable {
 
     func show(space id: String, animated: Bool = true) {
         guard id != spaceID, core.state.space(id) != nil else { return }
+        for p in shown.compactMap({ core.pool.existing($0.id) }) { p.shown() }
         pager?.turn(to: id, animated: animated)
         swipe = 0
         spaceID = id

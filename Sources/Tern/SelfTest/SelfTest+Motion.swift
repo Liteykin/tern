@@ -20,7 +20,7 @@ extension SelfTest {
             }
             CFRunLoopAddObserver(CFRunLoopGetMain(), observer, .commonModes)
             link = win.contentView?.displayLink(target: self, selector: #selector(frame))
-            link?.preferredFrameRateRange = .init(minimum: 60, maximum: 120, preferred: 120)
+            link?.preferredFrameRateRange = Glide.frameRateRange(for: win.contentView)
             link?.add(to: .main, forMode: .common)
         }
         @objc private func frame(_ l: CADisplayLink) {
@@ -179,8 +179,9 @@ extension SelfTest {
             w.toggleSidebar()
             Thread.sleep(forTimeInterval: 0.25)
         }
+        let hz = max(60, win.screen?.maximumFramesPerSecond ?? 60)
         for round in 1...2 {
-            print("round \(round), budget at 120 Hz is 8.3 ms")
+            print(String(format: "round %d, budget at %d Hz is %.1f ms", round, hz, 1000.0 / Double(hz)))
             await measure("nothing") { _ in }
             await measure("hide sidebar") { _ in w.toggleSidebar() }
             await measure("peek at sidebar") { _ in w.peek(true) }

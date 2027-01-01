@@ -23,9 +23,10 @@ extension WindowModel {
         if #available(macOS 15.4, *), !core.isPrivate, let now = focusedItem?.id, now != before { Extensions.shared.activated(now, before: before) }
     }
 
-    /// Keeps a picture of the pages going out of sight, and floats a video that is still playing.
+    /// Keeps a picture of the pages going out of sight, records when they were last seen, and floats a video that is still playing.
     private func leave() {
         for p in shown.compactMap({ core.pool.existing($0.id) }) {
+            p.shown()
             p.takeThumbnail()
             if core.state.settings.autoPip, core.pool.playing.contains(p.id) { Task { if await p.pip(true) { floating.insert(p.id) } } }
         }

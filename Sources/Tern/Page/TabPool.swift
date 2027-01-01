@@ -96,11 +96,11 @@ import WebKit
         let out = live.values.filter { !seen.contains($0.id) }
         if short { for tab in live.values { tab.dropBackPages() } }
         guard !out.isEmpty else { return }
-        let favourites = Set(core.state.favorites.values.joined()), sharing = Dictionary(grouping: live.values, by: \.process).mapValues(\.count)
+        let sharing = Dictionary(grouping: live.values, by: \.process).mapValues(\.count)
         let pages = out.map { t in
             PageRest.Page(
                 id: t.id, memory: t.footprint / Double(sharing[t.process] ?? 1), hidden: max(0, Date().timeIntervalSince(t.lastShown)),
-                isKept: favourites.contains(t.id), isBusy: !isIdle(t),
+                isKept: core.state.isKept(t.id), isBusy: !isIdle(t),
                 hasBack: t.hasBackPages)
         }
         let plan = PageRest(pages, mode: core.state.settings.memory, installed: Double(ProcessInfo.processInfo.physicalMemory) / 1e6, short: short)

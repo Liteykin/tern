@@ -21,30 +21,36 @@ import SwiftUI
     nonisolated static let time = 0.24
     private static var isOn: Bool { !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
 
-    static func spring(_ path: String, from: CGFloat, bounce: CGFloat = 0) -> CASpringAnimation {
+    /// Targets the screen's native refresh rate so animations stay smooth on 120 Hz ProMotion and 144 Hz+ displays.
+    static func frameRateRange(for view: NSView? = nil) -> CAFrameRateRange {
+        let hz = Float(max(60, view?.window?.screen?.maximumFramesPerSecond ?? NSScreen.main?.maximumFramesPerSecond ?? 120))
+        return CAFrameRateRange(minimum: min(60, hz), maximum: hz, preferred: hz)
+    }
+
+    static func spring(_ path: String, from: CGFloat, bounce: CGFloat = 0, for view: NSView? = nil) -> CASpringAnimation {
         let a = CASpringAnimation(perceptualDuration: time, bounce: bounce)
         a.keyPath = path
         a.isAdditive = true
         a.fromValue = from
         a.toValue = 0
         a.duration = a.settlingDuration
-        a.preferredFrameRateRange = CAFrameRateRange(minimum: 60, maximum: 120, preferred: 120)
+        a.preferredFrameRateRange = frameRateRange(for: view)
         return a
     }
     static func move(_ v: NSView?, from d: CGFloat, bounce: CGFloat = 0) {
         guard d != 0, isOn, let layer = v?.layer else { return }
-        layer.add(spring("position.x", from: d, bounce: bounce), forKey: nil)
+        layer.add(spring("position.x", from: d, bounce: bounce, for: v), forKey: nil)
     }
     static func fade(_ v: NSView, to alpha: CGFloat) {
         let was = v.alphaValue
         guard was != alpha else { return }
         v.alphaValue = alpha
-        v.layer?.add(spring("opacity", from: was - alpha), forKey: nil)
+        v.layer?.add(spring("opacity", from: was - alpha, for: v), forKey: nil)
     }
     /// Grows a view to its size from a little less, about its middle.
     static func grow(_ v: NSView, from k: CGFloat = 0.96) {
         guard isOn, let layer = v.layer else { return }
-        let a = spring("transform", from: 0), x = layer.bounds.midX * (1 - k), y = layer.bounds.midY * (1 - k)
+        let a = spring("transform", from: 0, for: v), x = layer.bounds.midX * (1 - k), y = layer.bounds.midY * (1 - k)
         a.isAdditive = false
         a.fromValue = CATransform3DScale(CATransform3DMakeTranslation(x, y, 0), k, k, 1)
         a.toValue = CATransform3DIdentity
