@@ -59,7 +59,9 @@ enum LibraryTab: String, CaseIterable {
     var selection: [String: String] = [:]
     var focusedPane: String?
     private(set) var sidebarShown = true { didSet { (window as? BrowserWindow)?.watchEdge(!sidebarShown) } }
-    var sidebarWidth: CGFloat = 244 { didSet { stage?.needsLayout = true } }
+    static let defaultSidebarWidth: CGFloat = 244
+    static let sidebarWidths: ClosedRange<CGFloat> = 170...520
+    var sidebarWidth: CGFloat = defaultSidebarWidth { didSet { stage?.needsLayout = true } }
     var peeking = false
     /// Set once the command bar is kept ready.
     var isWarm = false

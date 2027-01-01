@@ -52,7 +52,9 @@ final class BrowserWindow: BareWindow {
         super.init(WindowModel(core: core), size: NSSize(width: 1280, height: 820))
         title = core.isPrivate ? "Tern Private Window" : "Tern"
         collectionBehavior = [.fullScreenPrimary]
-        if let w = Core.defaults.object(forKey: "sidebarWidth") as? CGFloat { model.sidebarWidth = min(max(w, 190), 420) }
+        if let w = Core.defaults.object(forKey: "sidebarWidth") as? CGFloat {
+            model.sidebarWidth = min(max(w, WindowModel.sidebarWidths.lowerBound), WindowModel.sidebarWidths.upperBound)
+        }
         contentView = NSHostingView(rootView: RootView(win: model, core: core))
         center()
     }

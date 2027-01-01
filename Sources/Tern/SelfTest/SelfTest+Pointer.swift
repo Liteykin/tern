@@ -114,8 +114,37 @@ extension SelfTest {
             w.point(at: nil)
             await check("hover: it goes when the pointer leaves", w.hoverCard == nil)
         }
+        await resizing(win, w)
         await closing(core, win, w, site)
         leave()
+    }
+
+    /// Resizing the sidebar wider, slimmer, and double-clicking to reset from the middle of the tab list.
+    private func resizing(_ win: BrowserWindow, _ w: WindowModel) async {
+        let midY = win.frame.height / 2
+        let startX = w.sidebarWidth
+        func dragEvent(_ type: NSEvent.EventType, x: CGFloat, clicks: Int = 1) -> NSEvent? {
+            NSEvent.mouseEvent(
+                with: type, location: NSPoint(x: x, y: midY), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: win.windowNumber, context: nil, eventNumber: 1, clickCount: clicks, pressure: 1)
+        }
+        let handle = win.contentView?.hitTest(NSPoint(x: startX, y: midY))
+        if let down = dragEvent(.leftMouseDown, x: startX), let wider = dragEvent(.leftMouseDragged, x: 340) {
+            handle?.mouseDown(with: down)
+            handle?.mouseDragged(with: wider)
+        }
+        let grew = w.sidebarWidth
+        if let slimmer = dragEvent(.leftMouseDragged, x: 185), let up = dragEvent(.leftMouseUp, x: 185) {
+            handle?.mouseDragged(with: slimmer)
+            handle?.mouseUp(with: up)
+        }
+        let shrank = w.sidebarWidth
+        if let dbl = dragEvent(.leftMouseDown, x: shrank, clicks: 2) {
+            win.contentView?.hitTest(NSPoint(x: shrank, y: midY))?.mouseDown(with: dbl)
+        }
+        await check(
+            "sidebar: resizes wider (\(Int(grew))), slimmer (\(Int(shrank))), and resets (\(Int(w.sidebarWidth)))",
+            grew >= 335 && shrank <= 190 && w.sidebarWidth == WindowModel.defaultSidebarWidth)
     }
 
     /// Closing tabs with the button in their row, pressed with the mouse.
