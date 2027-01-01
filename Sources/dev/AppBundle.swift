@@ -31,6 +31,8 @@ struct AppBundle {
             print("Shortcuts actions were not added, which needs all of Xcode: \(error.localizedDescription)")
         }
         try await sign(app)
+        // Bump the bundle root mtime so Finder, Spotlight, and Dock invalidate cached bundle metadata and icons.
+        try? files.setAttributes([.modificationDate: Date()], ofItemAtPath: app.path)
         return app
     }
 

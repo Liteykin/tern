@@ -24,6 +24,10 @@ enum Installer {
         await quitRunning(bundleID: config.id)
 
         let files = FileManager.default
+        let oldIconHash = try? sha256(of: targetApp.appending(path: "Contents/Resources/Tern.icns"))
+        let newIconHash = try? sha256(of: built.appending(path: "Contents/Resources/Tern.icns"))
+        let iconChanged = oldIconHash != newIconHash
+
         let staging = targetDir.appending(path: ".Tern-install-\(getpid()).app")
         try? files.removeItem(at: staging)
         try await Shell.text(["ditto", built.path, staging.path])
@@ -39,7 +43,14 @@ enum Installer {
             try files.moveItem(at: staging, to: targetApp)
         }
 
-        _ = try? await Shell.text([lsregister, "-f", targetApp.path])
+        // Bump bundle mtime and notify LaunchServices + IconServices so Finder and Dock show the latest icon immediately.
+        try? files.setAttributes([.modificationDate: Date()], ofItemAtPath: targetApp.path)
+        NSWorkspace.shared.noteFileSystemChanged(targetApp.path)
+        _ = try? await Shell.text([lsregister, "-f", "-R", "-trusted", targetApp.path])
+        if iconChanged {
+            _ = try? await Shell.text(["killall", "iconservicesagent"])
+            _ = try? await Shell.text(["killall", "Dock"])
+        }
         print("Installed \(targetApp.path)")
 
         if open {

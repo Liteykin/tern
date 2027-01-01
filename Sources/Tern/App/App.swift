@@ -299,8 +299,12 @@ import WebKit
     private func intercept(_ e: NSEvent) -> NSEvent? {
         // No moves or clicks arrive during a drag, so one means the last drag is over.
         if e.type == .mouseMoved || e.type == .leftMouseDown {
+            if e.type == .leftMouseDown { ChromeScroller.shared.stop() }
             if Drag.shared.id != nil, !Drag.shared.isPretend { withAnimation(.snappy(duration: 0.2)) { Drag.shared.end() } }
             return e
+        }
+        if e.type == .scrollWheel, !(e.window is BrowserWindow) {
+            return ChromeScroller.shared.handle(e) ? nil : e
         }
         if e.type == .keyDown, let recorder {
             recorder(e)
@@ -341,26 +345,26 @@ import WebKit
                 return nil
             }
         case .scrollWheel:
-            guard w.sidebarShown || w.peeking || w.library != nil, (w.sidebarStart..<w.sidebarStart + w.sidebarWidth).contains(e.locationInWindow.x) else {
-                return e
+            if w.sidebarShown || w.peeking || w.library != nil, (w.sidebarStart..<w.sidebarStart + w.sidebarWidth).contains(e.locationInWindow.x) {
+                // The first movement decides whether this gesture scrolls the list or changes Space.
+                if e.phase == .began {
+                    sideways = nil
+                    speed = 0
+                }
+                if e.phase == .ended || e.phase == .cancelled {
+                    if sideways == true { w.endSwipe(speed: e.phase == .ended ? speed : 0) }
+                    return sideways == true ? nil : e
+                }
+                if e.phase == .changed {
+                    if sideways == nil { sideways = abs(e.scrollingDeltaX) > abs(e.scrollingDeltaY) }
+                    guard sideways == true else { return e }
+                    speed = e.scrollingDeltaX
+                    w.drag(by: e.scrollingDeltaX)
+                    return nil
+                }
+                if !e.momentumPhase.isEmpty, sideways == true { return nil }
             }
-            // The first movement decides whether this gesture scrolls the list or changes Space.
-            if e.phase == .began {
-                sideways = nil
-                speed = 0
-            }
-            if e.phase == .ended || e.phase == .cancelled {
-                if sideways == true { w.endSwipe(speed: e.phase == .ended ? speed : 0) }
-                return sideways == true ? nil : e
-            }
-            if e.phase == .changed {
-                if sideways == nil { sideways = abs(e.scrollingDeltaX) > abs(e.scrollingDeltaY) }
-                guard sideways == true else { return e }
-                speed = e.scrollingDeltaX
-                w.drag(by: e.scrollingDeltaX)
-                return nil
-            }
-            if !e.momentumPhase.isEmpty, sideways == true { return nil }
+            if ChromeScroller.shared.handle(e) { return nil }
         default: break
         }
         return e

@@ -9,27 +9,68 @@ import UniformTypeIdentifiers
 enum AppIcon {
     private static let master = URL(filePath: "Sources/Tern/Resources/AppIcon.png")
 
+    /// Writes a full 10-slot Retina `.icns` (`16x16` through `512x512@2x` = 1024 px) via Apple's `iconutil`.
     static func write(to file: URL) throws {
-        let sizes = [16, 32, 64, 128, 256, 512, 1024]
         let artwork = loadMaster()
-        guard let icon = CGImageDestinationCreateWithURL(file as CFURL, UTType.icns.identifier as CFString, sizes.count, nil) else {
-            throw Failure("The icon could not be written.")
+        let tempDir = FileManager.default.temporaryDirectory.appending(path: "tern-icon-\(UUID().uuidString).iconset")
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let slots: [(name: String, pixels: Int)] = [
+            ("icon_16x16.png", 16),
+            ("icon_16x16@2x.png", 32),
+            ("icon_32x32.png", 32),
+            ("icon_32x32@2x.png", 64),
+            ("icon_128x128.png", 128),
+            ("icon_128x128@2x.png", 256),
+            ("icon_256x256.png", 256),
+            ("icon_256x256@2x.png", 512),
+            ("icon_512x512.png", 512),
+            ("icon_512x512@2x.png", 1024),
+        ]
+        var rendered: [Int: CGImage] = [:]
+        for slot in slots {
+            let image: CGImage
+            if let existing = rendered[slot.pixels] {
+                image = existing
+            } else if let created = render(slot.pixels, artwork: artwork) {
+                rendered[slot.pixels] = created
+                image = created
+            } else {
+                throw Failure("The \(slot.pixels) px icon image could not be rendered.")
+            }
+            try writePNG(image, to: tempDir.appending(path: slot.name))
         }
-        for size in sizes {
-            if let picture = render(size, artwork: artwork) { CGImageDestinationAddImage(icon, picture, nil) }
+
+        let proc = Process()
+        proc.executableURL = URL(filePath: "/usr/bin/iconutil")
+        proc.arguments = ["--convert", "icns", tempDir.path, "--output", file.path]
+        let err = Pipe()
+        proc.standardError = err
+        try proc.run()
+        proc.waitUntilExit()
+        guard proc.terminationStatus == 0 else {
+            let msg = String(decoding: err.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+            throw Failure("iconutil failed: \(msg)")
         }
-        guard CGImageDestinationFinalize(icon) else { throw Failure("The icon could not be written.") }
     }
 
     /// Writes the masked transparent squircle PNG used in `docs/images/icon.png`.
     static func writePreview(to file: URL, size: Int = 512) throws {
-        guard let image = render(size, artwork: loadMaster()),
-            let dest = CGImageDestinationCreateWithURL(file as CFURL, UTType.png.identifier as CFString, 1, nil)
-        else {
-            throw Failure("The icon preview could not be written.")
+        guard let image = render(size, artwork: loadMaster()) else {
+            throw Failure("The icon preview could not be rendered.")
+        }
+        try writePNG(image, to: file)
+    }
+
+    private static func writePNG(_ image: CGImage, to file: URL) throws {
+        guard let dest = CGImageDestinationCreateWithURL(file as CFURL, UTType.png.identifier as CFString, 1, nil) else {
+            throw Failure("PNG destination could not be created for \(file.lastPathComponent).")
         }
         CGImageDestinationAddImage(dest, image, nil)
-        guard CGImageDestinationFinalize(dest) else { throw Failure("The icon preview could not be written.") }
+        guard CGImageDestinationFinalize(dest) else {
+            throw Failure("PNG could not be written to \(file.lastPathComponent).")
+        }
     }
 
     private static func loadMaster() -> CGImage? {

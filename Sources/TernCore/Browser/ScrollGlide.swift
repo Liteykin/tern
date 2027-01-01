@@ -17,13 +17,13 @@ package struct ScrollGlide: Equatable, Sendable {
     private var momentum: Double = 0
 
     /// Base points per discrete line step (WebKit's default line step is 40 pt).
-    package static let pointsPerLine = 46.0
-    /// Crisp settling time constant for single deliberate notches (~290 ms to 98% settled).
-    package static let baseTau = 0.072
-    /// Extended settling time constant during fast consecutive flicks (~420 ms to 98% settled).
-    package static let flickTau = 0.105
+    package static let pointsPerLine = 52.0
+    /// Crisp settling time constant for single deliberate notches (~310 ms to 98% settled).
+    package static let baseTau = 0.078
+    /// Extended settling time constant during fast consecutive flicks (~460 ms to 98% settled).
+    package static let flickTau = 0.115
     /// Threshold below which remaining travel flushes cleanly and stops the display link.
-    package static let stopThreshold = 0.25
+    package static let stopThreshold = 0.18
 
     package var isActive: Bool {
         abs(remainingX) >= Self.stopThreshold || abs(remainingY) >= Self.stopThreshold || abs(carryX) >= 0.5 || abs(carryY) >= 0.5
@@ -58,7 +58,7 @@ package struct ScrollGlide: Equatable, Sendable {
         }
         lastImpulse = now
 
-        let boost = 1.0 + momentum * 1.15
+        let boost = 1.0 + momentum * 1.35
         dx *= boost
         dy *= boost
 

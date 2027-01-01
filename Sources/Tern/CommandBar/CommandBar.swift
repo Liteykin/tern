@@ -16,6 +16,7 @@ struct CommandBar: View {
     /// Shown only once there is something to go by: typed words, or the down arrow.
     @State private var isOpen = false
     @FocusState private var focused: Bool
+    @Namespace private var highlight
     static let height: CGFloat = 56, rowHeight: CGFloat = 42
 
     /// The field stays in the middle of the window. What it finds hangs below it, as far as there is room.
@@ -74,8 +75,11 @@ struct CommandBar: View {
                         row(s, on: n == at).onTapGesture { choose(n) }.accessibilityAction { choose(n) }.onHover { if $0 { at = n } }
                     }
                 }.padding(8)
+                    .transition(.opacity.combined(with: .move(edge: .top)))
             }
         }
+        .animation(.snappy(duration: 0.16), value: shown.map(\.id))
+        .animation(.snappy(duration: 0.12), value: at)
         .frame(maxWidth: 620)
         .background(Surface())
         .background { Glow(tint: win.space.palette, on: on) }
@@ -115,7 +119,12 @@ struct CommandBar: View {
         }
         .foregroundStyle(on ? .white : .primary)
         .padding(.horizontal, 12).frame(height: 40)
-        .background(on ? win.space.palette.top : .clear, in: RoundedRectangle(cornerRadius: 9))
+        .background {
+            if on {
+                RoundedRectangle(cornerRadius: 9).fill(win.space.palette.top)
+                    .matchedGeometryEffect(id: "barRow", in: highlight)
+            }
+        }
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine).accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)
     }

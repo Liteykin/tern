@@ -6,6 +6,7 @@ struct SpaceSwitcher: View {
     let win: WindowModel
     let core: Core
     private let downloads = Downloads.shared
+    @Namespace private var activeSpace
     var body: some View {
         HStack(spacing: 4) {
             IconButton(symbol: downloads.entries.contains { !$0.done } ? "arrow.down.circle" : "archivebox", help: "Library") {
@@ -19,16 +20,7 @@ struct SpaceSwitcher: View {
             Spacer(minLength: 0)
             if !core.isPrivate {
                 ForEach(core.state.spaces) { s in
-                    Button {
-                        win.show(space: s.id)
-                    } label: {
-                        SpaceIcon(name: s.icon).font(.system(size: 13)).frame(width: 26, height: 26)
-                            .background(.primary.opacity(s.id == win.spaceID ? 0.2 : 0), in: RoundedRectangle(cornerRadius: 7))
-                            .opacity(s.id == win.spaceID ? 1 : 0.55).contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain).help(s.title).accessibilityLabel(s.title)
-                    .contextMenu { SpaceMenu(win: win, core: core, space: s) }
-                    .onDrop(of: [.text], delegate: SpaceDrop(win: win, space: s))
+                    SpaceButton(win: win, space: s, active: s.id == win.spaceID, namespace: activeSpace)
                 }
             }
             Spacer(minLength: 0)
@@ -36,5 +28,37 @@ struct SpaceSwitcher: View {
                 win.overlay = core.isPrivate ? .command(editing: false) : .newSpace
             }
         }
+        .animation(.snappy(duration: 0.22), value: win.spaceID)
+    }
+}
+
+private struct SpaceButton: View {
+    let win: WindowModel
+    let space: Space
+    let active: Bool
+    let namespace: Namespace.ID
+    @State private var hover = false
+    var body: some View {
+        Button {
+            win.show(space: space.id)
+        } label: {
+            SpaceIcon(name: space.icon).font(.system(size: 13)).frame(width: 26, height: 26)
+                .background {
+                    if active {
+                        RoundedRectangle(cornerRadius: 7).fill(.primary.opacity(0.2))
+                            .matchedGeometryEffect(id: "spacePill", in: namespace)
+                    } else if hover {
+                        RoundedRectangle(cornerRadius: 7).fill(.primary.opacity(0.09))
+                    }
+                }
+                .opacity(active ? 1 : hover ? 0.85 : 0.55)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(TactileButtonStyle())
+        .onHover { hover = $0 }
+        .animation(.snappy(duration: 0.14), value: hover)
+        .help(space.title).accessibilityLabel(space.title)
+        .contextMenu { SpaceMenu(win: win, core: win.core, space: space) }
+        .onDrop(of: [.text], delegate: SpaceDrop(win: win, space: space))
     }
 }

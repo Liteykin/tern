@@ -43,6 +43,21 @@ import UniformTypeIdentifiers
         target = nil
         gap = nil
     }
+    /// Ends a completed drop: clears the lifted tab immediately and closes the drop-target gap
+    /// on the next turn so AppKit finishes concluding the drag session before resizing the drop view.
+    func finishDrop(animateGap: Bool) {
+        id = nil
+        others = []
+        target = nil
+        DispatchQueue.main.async {
+            guard self.id == nil else { return }
+            if animateGap {
+                withAnimation(.snappy(duration: 0.2)) { self.gap = nil }
+            } else {
+                self.gap = nil
+            }
+        }
+    }
 }
 
 struct RowDrop: DropDelegate {
@@ -95,6 +110,7 @@ struct RowDrop: DropDelegate {
                 }
                 let to: Place = e == .inside ? .folder(id) : place
                 let at = e == .inside ? win.core.state.items[id]?.children.count ?? 0 : index + (e == .after ? 1 : 0)
+                let inPlace = e != .inside && others.isEmpty && Drag.shared.gap != nil
                 let finishDrop = {
                     win.core.change { $0.move(moving, to: to, at: at) }
                     // The rest follow the tab that was held, in the order they had.
@@ -105,12 +121,12 @@ struct RowDrop: DropDelegate {
                             last = o
                         }
                     }
-                    Drag.shared.end()
+                    Drag.shared.finishDrop(animateGap: !inPlace)
                     win.marked = []
                     if case .pinned = to { ([moving] + others).forEach(win.core.tidy) }
                 }
                 // A single tab dropping into an open gap replaces equal padding in place without competing spring curves.
-                if e != .inside, others.isEmpty, Drag.shared.gap != nil {
+                if inPlace {
                     finishDrop()
                 } else {
                     withAnimation(.snappy(duration: 0.2)) { finishDrop() }

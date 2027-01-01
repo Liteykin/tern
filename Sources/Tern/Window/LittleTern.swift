@@ -167,7 +167,13 @@ private struct LittleView: View {
                         Panes(tabs: [tab], weights: [1], stacked: false, focused: nil, onFocus: { _ in }, onResize: { _ in })
                     }
                 }.padding([.horizontal, .bottom], 6)
-                    .overlay(alignment: .topTrailing) { if win.finding { FindBar(win: win).padding(14) } }
+                    .overlay(alignment: .topTrailing) {
+                        if win.finding {
+                            FindBar(win: win).padding(14)
+                                .transition(.move(edge: .top).combined(with: .opacity).combined(with: .scale(scale: 0.96, anchor: .topTrailing)))
+                        }
+                    }
+                    .animation(.snappy(duration: 0.18), value: win.finding)
             }
             if win.isWarm || win.isCommanding { BarView(win: win, core: win.core).allowsHitTesting(win.isCommanding) }
             PageOverlays(win: win)

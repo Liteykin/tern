@@ -68,11 +68,13 @@ private struct AddressPill: View {
                 } label: {
                     Image(systemName: "link").font(.system(size: 11, weight: .medium))
                 }
-                .buttonStyle(.plain).help("Copy Link")
+                .buttonStyle(TactileButtonStyle()).help("Copy Link")
+                .transition(.scale(scale: 0.85).combined(with: .opacity))
             }
         }
         .padding(.horizontal, 11).frame(height: 34)
         .background(.primary.opacity(hover ? 0.18 : 0.12), in: RoundedRectangle(cornerRadius: 10))
+        .animation(.snappy(duration: 0.14), value: hover)
         .contentShape(Rectangle())
         .onTapGesture { win.overlay = .command(editing: win.selected != nil) }
         .onHover { hover = $0 }

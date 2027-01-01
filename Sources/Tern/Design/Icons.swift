@@ -35,6 +35,15 @@ struct SpaceIcon: View {
     }
 }
 
+/// Gives compact chrome buttons crisp, responsive press feedback at the display's native refresh rate.
+struct TactileButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed ? 0.91 : 1)
+            .animation(.snappy(duration: 0.14), value: configuration.isPressed)
+    }
+}
+
 struct IconButton: View {
     var symbol: String
     var help: String
@@ -44,10 +53,13 @@ struct IconButton: View {
     var body: some View {
         Button(action: action) {
             Image(systemName: symbol).font(.system(size: 13, weight: .medium)).frame(width: 26, height: 26)
-                .background(.primary.opacity(hover && on ? 0.12 : 0), in: RoundedRectangle(cornerRadius: 7))
+                .background(.primary.opacity(hover && on ? 0.13 : 0), in: RoundedRectangle(cornerRadius: 7))
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.plain).opacity(on ? 0.85 : 0.3).disabled(!on).onHover { hover = $0 }.help(help).accessibilityLabel(help)
+        .buttonStyle(TactileButtonStyle())
+        .opacity(on ? (hover ? 1 : 0.85) : 0.3)
+        .animation(.snappy(duration: 0.13), value: hover)
+        .disabled(!on).onHover { hover = $0 }.help(help).accessibilityLabel(help)
     }
 }
 
@@ -56,7 +68,10 @@ struct HoverRow: ButtonStyle {
         let c: ButtonStyleConfiguration
         @State private var hover = false
         var body: some View {
-            c.label.background(.primary.opacity(c.isPressed ? 0.14 : hover ? 0.08 : 0), in: RoundedRectangle(cornerRadius: 8)).onHover { hover = $0 }
+            c.label
+                .background(.primary.opacity(c.isPressed ? 0.15 : hover ? 0.09 : 0), in: RoundedRectangle(cornerRadius: 8))
+                .animation(.snappy(duration: 0.12), value: hover)
+                .onHover { hover = $0 }
         }
     }
     func makeBody(configuration: Configuration) -> some View { Label(c: configuration) }

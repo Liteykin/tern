@@ -1,3 +1,5 @@
+import AppKit
+import QuartzCore
 import SwiftUI
 import WebKit
 
@@ -115,7 +117,22 @@ final class PageCard: NSView {
     private let bar = NSView()
     private var notice: NSHostingView<FailureView>?
     private var watchers: [Any] = []
-    var highlighted = false { didSet { layer?.borderWidth = highlighted ? 2 : 0 } }
+    var highlighted = false {
+        didSet {
+            guard highlighted != oldValue, let layer else { return }
+            let target: CGFloat = highlighted ? 2 : 0
+            if !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+                let anim = CABasicAnimation(keyPath: "borderWidth")
+                anim.fromValue = layer.presentation()?.borderWidth ?? layer.borderWidth
+                anim.toValue = target
+                anim.duration = 0.16
+                anim.timingFunction = CAMediaTimingFunction(name: .easeOut)
+                anim.preferredFrameRateRange = Glide.frameRateRange(for: self)
+                layer.add(anim, forKey: "borderWidth")
+            }
+            layer.borderWidth = target
+        }
+    }
 
     init(tab: WebTab) {
         self.tab = tab
@@ -128,6 +145,8 @@ final class PageCard: NSView {
         layer?.backgroundColor = NSColor.textBackgroundColor.cgColor
         bar.wantsLayer = true
         bar.layer?.backgroundColor = NSColor.controlAccentColor.cgColor
+        bar.layer?.cornerRadius = 1
+        bar.alphaValue = 0
         addSubview(bar)
         claim()
         watchers = [
@@ -166,9 +185,45 @@ final class PageCard: NSView {
         notice?.frame = bounds
         progress(tab.progress, tab.loading)
     }
+    private var lastProgress: Double = 0
     private func progress(_ p: Double, _ on: Bool) {
-        bar.isHidden = !on || p >= 1
-        bar.frame = NSRect(x: 0, y: 0, width: bounds.width * max(p, 0.05), height: 2)
+        let active = on && p < 1
+        let targetWidth = bounds.width * (active ? max(p, 0.06) : (lastProgress > 0 ? 1 : 0))
+        let targetFrame = NSRect(x: 0, y: 0, width: targetWidth, height: 2)
+        if active {
+            bar.isHidden = false
+            let grow = bar.frame.width > 0 && targetWidth > bar.frame.width && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+            if grow {
+                CATransaction.begin()
+                CATransaction.setAnimationDuration(0.18)
+                CATransaction.setAnimationTimingFunction(.init(name: .easeOut))
+                bar.animator().frame = targetFrame
+                bar.animator().alphaValue = 1
+                CATransaction.commit()
+            } else {
+                bar.frame = targetFrame
+                bar.alphaValue = 1
+            }
+        } else if !bar.isHidden {
+            if !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+                CATransaction.begin()
+                CATransaction.setAnimationDuration(0.22)
+                CATransaction.setAnimationTimingFunction(.init(name: .easeOut))
+                CATransaction.setCompletionBlock { [weak self] in
+                    guard let self, !self.tab.loading || self.tab.progress >= 1 else { return }
+                    self.bar.isHidden = true
+                    self.bar.frame = NSRect(x: 0, y: 0, width: 0, height: 2)
+                }
+                bar.animator().frame = NSRect(x: 0, y: 0, width: bounds.width, height: 2)
+                bar.animator().alphaValue = 0
+                CATransaction.commit()
+            } else {
+                bar.isHidden = true
+                bar.alphaValue = 0
+                bar.frame = NSRect(x: 0, y: 0, width: 0, height: 2)
+            }
+        }
+        lastProgress = active ? p : 0
     }
     private func fail(_ message: String?) {
         notice?.removeFromSuperview()

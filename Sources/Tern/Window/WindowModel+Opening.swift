@@ -1,4 +1,5 @@
 import AppKit
+import SwiftUI
 import TernCore
 import WebKit
 
@@ -6,7 +7,9 @@ import WebKit
 extension WindowModel {
     func select(_ id: String) {
         if core.state.items[id]?.isFolder == true {
-            return core.change { $0.items[id]?.folder?.open = !(core.state.items[id]?.folder?.open ?? false) }
+            return withAnimation(.snappy(duration: 0.22)) {
+                core.change { $0.items[id]?.folder?.open = !(core.state.items[id]?.folder?.open ?? false) }
+            }
         }
         guard core.state.items[id] != nil else { return }
         closePreview()

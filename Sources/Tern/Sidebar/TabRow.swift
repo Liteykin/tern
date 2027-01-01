@@ -37,7 +37,9 @@ struct TabRow: View, Equatable {
             // Beside what can be clicked and dragged, not inside it. Pressing one is then neither a click on the tab nor the start of a drag.
             controls.padding(.trailing, 4)
         }
-        .background(.primary.opacity(selected ? 0.24 : marked ? 0.18 : hover ? 0.1 : 0), in: RoundedRectangle(cornerRadius: 9))
+        .background(.primary.opacity(selected ? 0.24 : marked ? 0.18 : hover ? 0.11 : 0), in: RoundedRectangle(cornerRadius: 9))
+        .animation(.snappy(duration: 0.13), value: hover)
+        .animation(.snappy(duration: 0.16), value: selected)
         .overlay(alignment: .trailing) {
             if joins {
                 RoundedRectangle(cornerRadius: 9).stroke(.primary.opacity(0.85), lineWidth: 2)
@@ -107,7 +109,8 @@ struct TabRow: View, Equatable {
                 } label: {
                     Image(systemName: kept ? "minus" : "xmark").font(.system(size: 10, weight: .bold)).frame(width: 24, height: 26)
                         .background(.primary.opacity(onClose ? 0.16 : 0), in: RoundedRectangle(cornerRadius: 6)).contentShape(Rectangle())
-                }.buttonStyle(.plain).opacity(onClose ? 1 : 0.7).onHover { onClose = $0 }.help(kept ? "Put this tab away" : "Archive this tab")
+                }.buttonStyle(TactileButtonStyle()).opacity(onClose ? 1 : 0.7).onHover { onClose = $0 }.help(kept ? "Put this tab away" : "Archive this tab")
+                    .transition(.scale(scale: 0.8).combined(with: .opacity))
             }
         }
     }
