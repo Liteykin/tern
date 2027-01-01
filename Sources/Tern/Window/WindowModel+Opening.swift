@@ -1,4 +1,5 @@
 import AppKit
+import SwiftUI
 import TernCore
 import WebKit
 
@@ -6,7 +7,9 @@ import WebKit
 extension WindowModel {
     func select(_ id: String) {
         if core.state.items[id]?.isFolder == true {
-            return core.change { $0.items[id]?.folder?.open = !(core.state.items[id]?.folder?.open ?? false) }
+            return withAnimation(.snappy(duration: 0.22)) {
+                core.change { $0.items[id]?.folder?.open = !(core.state.items[id]?.folder?.open ?? false) }
+            }
         }
         guard core.state.items[id] != nil else { return }
         closePreview()
@@ -23,9 +26,10 @@ extension WindowModel {
         if #available(macOS 15.4, *), !core.isPrivate, let now = focusedItem?.id, now != before { Extensions.shared.activated(now, before: before) }
     }
 
-    /// Keeps a picture of the pages going out of sight, and floats a video that is still playing.
+    /// Keeps a picture of the pages going out of sight, records when they were last seen, and floats a video that is still playing.
     private func leave() {
         for p in shown.compactMap({ core.pool.existing($0.id) }) {
+            p.shown()
             p.takeThumbnail()
             if core.state.settings.autoPip, core.pool.playing.contains(p.id) { Task { if await p.pip(true) { floating.insert(p.id) } } }
         }

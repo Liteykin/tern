@@ -29,6 +29,12 @@ struct PasswordsPane: View {
                         Core.shared.save(s)
                     })
                 Text("Kept in this Mac’s Keychain and filled after Touch ID.").font(.caption).foregroundStyle(.secondary)
+                LabeledContent("Apple Passwords & iCloud") {
+                    HStack(spacing: 8) {
+                        Button("Open Passwords App") { openApplePasswords() }
+                        Button("iCloud Sync…") { SettingsTabs.show("iCloud") }
+                    }
+                }
             }
             Section("Saved in Tern") { if logins.list == nil { locked } else { list } }
         }
@@ -60,7 +66,20 @@ struct PasswordsPane: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
                 TextField("Find", text: $find, prompt: Text("Find a site or user name")).labelsHidden().textFieldStyle(.roundedBorder)
-                Button("Import…") { bring() }
+                Menu("Import") {
+                    ForEach(Core.browserSources.filter(\.hasDirectPasswords)) { source in
+                        Button("From \(source.name)…") { importFromBrowser(source) }
+                    }
+                    Button("From Safari / Apple Passwords…") { openSafariPasswordImport() }
+                    Divider()
+                    Button("From CSV or Safari Export (.zip)…") { bring() }
+                }
+                Menu("Export") {
+                    Button("Export CSV…") { exportCSV() }
+                    if #available(macOS 26.0, *) {
+                        Button("Transfer to Apple Passwords…") { Task { await exportNative() } }
+                    }
+                }
                 Button("Lock") { logins.lock() }
             }
             ScrollView {
@@ -74,7 +93,10 @@ struct PasswordsPane: View {
             // The window turns scrolling off for its forms, which are always shown whole. This list is not.
             .scrollDisabled(false)
             .overlay { if shown.isEmpty { Text(logins.list?.isEmpty != false ? "Nothing here yet" : "Nothing matches").foregroundStyle(.secondary) } }
-            Text(note.isEmpty ? "To bring over Apple’s Passwords, choose File, Export in that app, import the file here, then delete it." : note).font(.caption)
+            Text(
+                note.isEmpty
+                    ? "Import directly from Chrome or Arc, transfer from Apple Passwords (macOS 26+), or import a Chrome / Safari CSV or .zip export." : note
+            ).font(.caption)
                 .foregroundStyle(.secondary)
         }.frame(height: 340)
     }
@@ -120,10 +142,68 @@ struct PasswordsPane: View {
     }
     private func bring() {
         let p = NSOpenPanel()
-        p.allowedContentTypes = [.commaSeparatedText]
-        guard p.runModal() == .OK, let u = p.url, let text = try? String(contentsOf: u, encoding: .utf8) else { return }
+        p.allowedContentTypes = [.commaSeparatedText, .zip]
+        guard p.runModal() == .OK, let u = p.url else { return }
+        if u.pathExtension.lowercased() == "zip" {
+            do {
+                let report = try Core.shared.importSafariArchive(u)
+                logins.refresh()
+                note =
+                    report.passwords == 0
+                    ? "No passwords were found in that Safari export archive."
+                    : "Brought over \(report.passwords) logins from Safari export. Delete the plain-text archive now."
+            } catch {
+                note = "Could not import archive: \(error.localizedDescription)"
+            }
+            return
+        }
+        guard let text = try? String(contentsOf: u, encoding: .utf8) else { return }
         let n = logins.bring(text)
         logins.refresh()
         note = n == 0 ? "No logins were found in that file." : "Brought over \(n) logins. The file still holds them in plain text, so delete it now."
+    }
+    private func importFromBrowser(_ source: Core.BrowserSource) {
+        guard let service = source.keychainService, let account = source.keychainAccount else { return }
+        do {
+            let n = try logins.importFromChromium(files: source.loginDataFiles, service: service, account: account)
+            logins.refresh()
+            note = n == 0 ? "No new logins were found in \(source.name)." : "Brought over \(n) logins directly from \(source.name)."
+        } catch {
+            note = error.localizedDescription
+        }
+    }
+    private func openSafariPasswordImport() {
+        let win = AppDelegate.shared.browserWindow(for: .shared)
+        win.bringForward()
+        win.model.overlay = .importBrowser("safari")
+    }
+    private func exportCSV() {
+        let p = NSSavePanel()
+        p.allowedContentTypes = [.commaSeparatedText]
+        p.nameFieldStringValue = "Tern Passwords.csv"
+        guard p.runModal() == .OK, let u = p.url else { return }
+        do {
+            try Data(logins.exportCSV().utf8).write(to: u, options: .atomic)
+            note = "Exported logins as CSV. Import into Apple Passwords, then delete the plain-text file."
+        } catch {
+            note = "Could not write CSV: \(error.localizedDescription)"
+        }
+    }
+    @available(macOS 26.0, *)
+    private func exportNative() async {
+        guard let window = NSApp.keyWindow else { return }
+        do {
+            let count = try await logins.exportToApplePasswords(anchor: window)
+            note = count == 0 ? "There are no logins to transfer." : "Transferred \(count) logins via Credential Exchange."
+        } catch {
+            note = "Could not transfer credentials: \(error.localizedDescription)"
+        }
+    }
+    private func openApplePasswords() {
+        if let app = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.Passwords") {
+            NSWorkspace.shared.openApplication(at: app, configuration: .init())
+        } else if let url = URL(string: "x-apple.systempreferences:com.apple.Passwords-Settings.extension") {
+            NSWorkspace.shared.open(url)
+        }
     }
 }

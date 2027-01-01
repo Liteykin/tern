@@ -64,8 +64,8 @@ struct Publication {
         try await Shell.text(["codesign", "--verify", "--deep", "--strict", app.path])
 
         let archive = folder.appending(path: "Tern-\(version).zip"), image = folder.appending(path: "Tern-\(version).dmg"),
-            update = folder.appending(path: "update.json")
-        for old in [archive, image, update] { try? FileManager.default.removeItem(at: old) }
+            update = folder.appending(path: "update.json"), sums = folder.appending(path: "SHA256SUMS"), cask = folder.appending(path: "tern.rb")
+        for old in [archive, image, update, sums, cask] { try? FileManager.default.removeItem(at: old) }
         async let packed: Void = Self.pack(app, archive)
         async let pressed: Void = press(app, image, notary)
         _ = try await (packed, pressed)
@@ -75,11 +75,51 @@ struct Publication {
         guard let address = URL(string: "\(base)/\(archive.lastPathComponent)") else { throw Failure("\(base) is not an address.") }
         try Release(archive, version: version, minimum: minimum, at: address, notes: notes).signed(with: key).write(to: update)
         guard try Release(signed: Data(contentsOf: update), by: key.publicKey).describes(archive) else { throw Failure("The signature is for another file.") }
-        for file in [archive, image, update] { print(try file.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0, "bytes ", file.relativePath) }
+
+        let checksums =
+            try [archive, image, update].map { file in
+                "\(try Installer.sha256(of: file))  \(file.lastPathComponent)"
+            }.joined(separator: "\n") + "\n"
+        try Data(checksums.utf8).write(to: sums)
+
+        let dmgHash = try Installer.sha256(of: image)
+        try Data(Self.homebrewCask(version: version, sha256: dmgHash, repo: configuration.repository).utf8).write(to: cask)
+
+        for file in [archive, image, update, sums, cask] { print(try file.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0, "bytes ", file.relativePath) }
+    }
+
+    /// Generates a modern Homebrew Cask stanza for this release.
+    static func homebrewCask(version: String, sha256: String, repo: String) -> String {
+        """
+        cask "tern" do
+          version "\(version)"
+          sha256 "\(sha256)"
+
+          url "https://github.com/\(repo)/releases/download/v#{version}/Tern-#{version}.dmg"
+          name "Tern"
+          desc "Calm, fast native macOS browser with tabs in a sidebar"
+          homepage "https://github.com/\(repo)"
+
+          livecheck do
+            url :url
+            strategy :github_latest
+          end
+
+          depends_on macos: ">= :sonoma"
+
+          app "Tern.app"
+
+          zap trash: [
+            "~/Library/Application Support/Tern",
+            "~/Library/Caches/\(repo.split(separator: "/").first.map { "com.\($0.lowercased()).tern" } ?? "com.liteykin.tern")",
+            "~/Library/Preferences/\(repo.split(separator: "/").first.map { "com.\($0.lowercased()).tern" } ?? "com.liteykin.tern").plist",
+          ]
+        end
+        """
     }
 
     /// Makes the disk image, with a shortcut to the Applications folder to drag the app onto.
-    private func press(_ app: URL, _ image: URL, _ notary: Notary?) async throws {
+    func press(_ app: URL, _ image: URL, _ notary: Notary?) async throws {
         let scratch = try Scratch("image")
         try await Shell.text(["ditto", app.path, scratch("Tern.app").path])
         try FileManager.default.createSymbolicLink(at: scratch("Applications"), withDestinationURL: URL(filePath: "/Applications"))

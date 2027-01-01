@@ -17,7 +17,14 @@ struct Command: Sendable {
         Command("summarize", "Summarize This Page"),
         Command("translate", "Translate This Page"),
         Command("tidy", "Sort Tabs into Folders"),
+        Command("import_browser", "Import from Another Browser"),
+        Command("import_chrome", "Import from Chrome"),
+        Command("import_safari", "Import from Safari"),
+        Command("import_arc", "Import from Arc"),
+        Command("import_history_chrome", "Import History from Chrome"),
+        Command("import_history_safari", "Import History from Safari"),
         Command("import_history", "Import History from Arc"),
+        Command("import_passwords", "Import Passwords"),
         Command("new_feed", "New Self-Filling Folder"),
         Command("pip", "Float Video"),
         Command("media_toggle", "Play or Pause Media"),
@@ -40,7 +47,6 @@ struct Command: Sendable {
         Command("source", "View Source", "⌥⌘U"),
         Command("print", "Print Page", "⌘P"),
         Command("settings", "Settings", "⌘,"),
-        Command("import_arc", "Import from Arc"),
     ]
 
     /// Pages that start something new, found by name.

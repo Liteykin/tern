@@ -46,7 +46,7 @@ final class BarStage: NSView {
         self.on = on
         if on { isHidden = false }
         Glide.fade(self, to: on ? 1 : 0)
-        if on, let l = bar.layer { l.add(Glide.spring("transform.translation.y", from: l.isGeometryFlipped ? 10 : -10), forKey: nil) }
+        Glide.barPop(bar, on: on)
         Glide.start()
         if !on { Glide.after { if !self.on { self.isHidden = true } } }
     }

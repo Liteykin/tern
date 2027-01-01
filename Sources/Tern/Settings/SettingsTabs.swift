@@ -17,6 +17,7 @@ import WebKit
         super.viewDidLoad()
         tabStyle = .toolbar
         add("General", "gearshape", GeneralPane())
+        add("iCloud", "icloud", ICloudPane())
         add("Links", "link", LinksPane())
         add("Connections", "point.3.connected.trianglepath.dotted", ConnectionsPane())
         add("Passwords", "key", PasswordsPane())

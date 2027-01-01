@@ -83,6 +83,30 @@ import WebKit
         let first = w.selectedID ?? ""
         await check("a page loads and names its tab", core.state.items[first]?.tab?.title == "Tern test page")
         await check("the page fills its card", (w.page?.web.frame.width ?? 0) > 300 && w.page?.web.window === win)
+        await check("high refresh rate is unlocked", w.page.map { !Engine.prefersNear60FPS(on: $0.web.configuration.preferences) } == true)
+        if let web = w.page?.web {
+            _ = try? await web.evaluateJavaScript(
+                "document.body.style.height = '4000px'; window.scrollSteps = 0; addEventListener('scroll', () => window.scrollSteps++); 0")
+            let pt = web.convert(NSPoint(x: web.bounds.midX, y: web.bounds.midY), to: nil)
+            if let base = NSEvent.mouseEvent(
+                with: .mouseMoved, location: pt, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: win.windowNumber,
+                context: nil, eventNumber: 0, clickCount: 0, pressure: 0),
+                let cg = base.cgEvent?.copy()
+            {
+                cg.type = .scrollWheel
+                cg.setIntegerValueField(.scrollWheelEventIsContinuous, value: 0)
+                cg.setIntegerValueField(.scrollWheelEventDeltaAxis1, value: -3)
+                if let ev = NSEvent(cgEvent: cg) { web.scrollWheel(with: ev) }
+            }
+            var steps = 0, offset = 0
+            for _ in 0..<25 where !(steps > 3 && offset >= 80) {
+                try? await Task.sleep(for: .milliseconds(40))
+                steps = (try? await web.evaluateJavaScript("window.scrollSteps")) as? Int ?? 0
+                offset = (try? await web.evaluateJavaScript("Math.round(window.scrollY)")) as? Int ?? 0
+            }
+            await check("mouse wheel scrolls smoothly across frames (\(steps) steps, \(offset) px)", steps > 3 && offset >= 80)
+            _ = try? await web.evaluateJavaScript("window.scrollTo(0, 0); document.body.style.height = ''; 0")
+        }
 
         await click(w, "same")
         await check("a link opens in the same tab", w.selectedID == first && w.page?.url?.lastPathComponent == "second.html")

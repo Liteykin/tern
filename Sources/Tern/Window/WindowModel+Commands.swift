@@ -70,6 +70,21 @@ extension WindowModel {
         case "summarize": ask(nil)
         case "translate": translatePage()
         case "tidy": tidyTabs()
+        case "import_browser": overlay = .importBrowser(nil)
+        case "import_chrome": overlay = .importBrowser("chrome")
+        case "import_safari": overlay = .importBrowser("safari")
+        case "import_passwords":
+            SettingsTabs.show("Passwords")
+        case "import_history_chrome":
+            let n = core.importHistory(Core.browserSource(id: "chrome")?.historyFiles ?? [])
+            say(n == 0 ? "No history from Chrome was found" : "Brought over \(n) pages of Chrome history")
+        case "import_history_safari":
+            if let files = Core.browserSource(id: "safari")?.historyFiles, !files.isEmpty {
+                let n = core.importHistory(files)
+                say(n == 0 ? "No new history from Safari was found" : "Brought over \(n) pages of Safari history")
+            } else {
+                overlay = .importBrowser("safari")
+            }
         case "import_history":
             let n = core.importHistory(Core.otherHistories.first { $0.name == "Arc" }?.files ?? [])
             say(n == 0 ? "No history from Arc was found" : "Brought over \(n) pages of history")

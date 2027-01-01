@@ -77,7 +77,8 @@ import WebKit
     private static func place(_ size: NSSize) -> NSRect {
         let at = NSEvent.mouseLocation
         let room = (NSScreen.screens.first { NSMouseInRect(at, $0.frame, false) } ?? NSScreen.main)?.visibleFrame ?? NSRect(origin: .zero, size: size)
-        let s = NSSize(width: min(max(size.width, 380), room.width - 40), height: min(max(size.height, 260), room.height - 40))
+        // Leave enough margin around the first window for a 26 pt cascade to fit even on compact screens.
+        let s = NSSize(width: min(max(size.width, 380), room.width - 60), height: min(max(size.height, 260), room.height - 60))
         let first = NSRect(x: room.midX - s.width / 2, y: room.midY - s.height / 2 + (room.height - s.height) * 0.1, width: s.width, height: s.height)
         guard let last = open.last?.window.frame else { return first.integral }
         let next = NSRect(x: last.minX + 26, y: last.maxY - 26 - s.height, width: s.width, height: s.height)
@@ -166,7 +167,13 @@ private struct LittleView: View {
                         Panes(tabs: [tab], weights: [1], stacked: false, focused: nil, onFocus: { _ in }, onResize: { _ in })
                     }
                 }.padding([.horizontal, .bottom], 6)
-                    .overlay(alignment: .topTrailing) { if win.finding { FindBar(win: win).padding(14) } }
+                    .overlay(alignment: .topTrailing) {
+                        if win.finding {
+                            FindBar(win: win).padding(14)
+                                .transition(.move(edge: .top).combined(with: .opacity).combined(with: .scale(scale: 0.96, anchor: .topTrailing)))
+                        }
+                    }
+                    .animation(.snappy(duration: 0.18), value: win.finding)
             }
             if win.isWarm || win.isCommanding { BarView(win: win, core: win.core).allowsHitTesting(win.isCommanding) }
             PageOverlays(win: win)

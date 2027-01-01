@@ -1,30 +1,128 @@
 import AppKit
+import CoreGraphics
+import Foundation
+import ImageIO
 import UniformTypeIdentifiers
 
-/// Draws Tern's icon: a bird over water.
+/// Builds Tern's macOS app icon (`.icns`) and README preview PNG from `Sources/Tern/Resources/AppIcon.png`,
+/// applying Apple HIG squircle proportions, subtle glass inner rim, and Dock drop shadow.
 enum AppIcon {
+    private static let master = URL(filePath: "Sources/Tern/Resources/AppIcon.png")
+
+    /// Writes a full 10-slot Retina `.icns` (`16x16` through `512x512@2x` = 1024 px) via Apple's `iconutil`.
     static func write(to file: URL) throws {
-        let sizes = [16, 32, 64, 128, 256, 512, 1024]
-        guard let icon = CGImageDestinationCreateWithURL(file as CFURL, UTType.icns.identifier as CFString, sizes.count, nil) else {
-            throw Failure("The icon could not be written.")
+        let artwork = loadMaster()
+        let tempDir = FileManager.default.temporaryDirectory.appending(path: "tern-icon-\(UUID().uuidString).iconset")
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let slots: [(name: String, pixels: Int)] = [
+            ("icon_16x16.png", 16),
+            ("icon_16x16@2x.png", 32),
+            ("icon_32x32.png", 32),
+            ("icon_32x32@2x.png", 64),
+            ("icon_128x128.png", 128),
+            ("icon_128x128@2x.png", 256),
+            ("icon_256x256.png", 256),
+            ("icon_256x256@2x.png", 512),
+            ("icon_512x512.png", 512),
+            ("icon_512x512@2x.png", 1024),
+        ]
+        var rendered: [Int: CGImage] = [:]
+        for slot in slots {
+            let image: CGImage
+            if let existing = rendered[slot.pixels] {
+                image = existing
+            } else if let created = render(slot.pixels, artwork: artwork) {
+                rendered[slot.pixels] = created
+                image = created
+            } else {
+                throw Failure("The \(slot.pixels) px icon image could not be rendered.")
+            }
+            try writePNG(image, to: tempDir.appending(path: slot.name))
         }
-        for size in sizes { if let picture = draw(size) { CGImageDestinationAddImage(icon, picture, nil) } }
-        guard CGImageDestinationFinalize(icon) else { throw Failure("The icon could not be written.") }
+
+        let proc = Process()
+        proc.executableURL = URL(filePath: "/usr/bin/iconutil")
+        proc.arguments = ["--convert", "icns", tempDir.path, "--output", file.path]
+        let err = Pipe()
+        proc.standardError = err
+        try proc.run()
+        proc.waitUntilExit()
+        guard proc.terminationStatus == 0 else {
+            let msg = String(decoding: err.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+            throw Failure("iconutil failed: \(msg)")
+        }
     }
 
-    private static func draw(_ size: Int) -> CGImage? {
+    /// Writes the masked transparent squircle PNG used in `docs/images/icon.png`.
+    static func writePreview(to file: URL, size: Int = 512) throws {
+        guard let image = render(size, artwork: loadMaster()) else {
+            throw Failure("The icon preview could not be rendered.")
+        }
+        try writePNG(image, to: file)
+    }
+
+    private static func writePNG(_ image: CGImage, to file: URL) throws {
+        guard let dest = CGImageDestinationCreateWithURL(file as CFURL, UTType.png.identifier as CFString, 1, nil) else {
+            throw Failure("PNG destination could not be created for \(file.lastPathComponent).")
+        }
+        CGImageDestinationAddImage(dest, image, nil)
+        guard CGImageDestinationFinalize(dest) else {
+            throw Failure("PNG could not be written to \(file.lastPathComponent).")
+        }
+    }
+
+    private static func loadMaster() -> CGImage? {
+        guard let source = CGImageSourceCreateWithURL(master as CFURL, nil) else { return nil }
+        return CGImageSourceCreateImageAtIndex(source, 0, nil)
+    }
+
+    private static func render(_ size: Int, artwork: CGImage?) -> CGImage? {
         let canvas = NSBitmapImageRep(
             bitmapDataPlanes: nil, pixelsWide: size, pixelsHigh: size, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
             colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)
         guard let canvas, let context = NSGraphicsContext(bitmapImageRep: canvas) else { return nil }
         NSGraphicsContext.current = context
-        context.cgContext.scaleBy(x: CGFloat(size) / 1024, y: CGFloat(size) / 1024)
+        let cg = context.cgContext
+        cg.interpolationQuality = .high
+        cg.scaleBy(x: CGFloat(size) / 1024, y: CGFloat(size) / 1024)
 
-        let tile = NSBezierPath(roundedRect: NSRect(x: 100, y: 100, width: 824, height: 824), xRadius: 186, yRadius: 186)
+        let tileRect = NSRect(x: 100, y: 100, width: 824, height: 824)
+        let tile = NSBezierPath(roundedRect: tileRect, xRadius: 186, yRadius: 186)
+
+        // Authentic macOS Dock drop shadow beneath the squircle tile (inset 2pt so anti-aliased fill never fringes edges).
+        cg.saveGState()
+        let shadow = NSShadow()
+        shadow.shadowColor = NSColor.black.withAlphaComponent(0.28)
+        shadow.shadowBlurRadius = 28
+        shadow.shadowOffset = NSSize(width: 0, height: -14)
+        shadow.set()
+        NSColor(white: 0.1, alpha: 1).setFill()
+        NSBezierPath(roundedRect: tileRect.insetBy(dx: 2, dy: 2), xRadius: 184, yRadius: 184).fill()
+        cg.restoreGState()
+
+        cg.saveGState()
         tile.addClip()
-        NSGradient(colors: [NSColor(red: 0.98, green: 0.80, blue: 0.62, alpha: 1), NSColor(red: 0.36, green: 0.62, blue: 0.68, alpha: 1)])!.draw(
+        if let artwork {
+            cg.draw(artwork, in: tileRect)
+        } else {
+            drawFallback(in: tile)
+        }
+        // Subtle Apple Liquid Glass inner specular highlight along the squircle edge.
+        let rim = NSBezierPath(roundedRect: tileRect.insetBy(dx: 2, dy: 2), xRadius: 184, yRadius: 184)
+        rim.lineWidth = 4
+        NSColor.white.withAlphaComponent(0.28).setStroke()
+        rim.stroke()
+        cg.restoreGState()
+
+        return canvas.cgImage
+    }
+
+    private static func drawFallback(in tile: NSBezierPath) {
+        NSGradient(colors: [NSColor(red: 0.86, green: 0.91, blue: 0.93, alpha: 1), NSColor(red: 0.11, green: 0.34, blue: 0.46, alpha: 1)])!.draw(
             in: tile, angle: -90)
-        NSColor(red: 0.11, green: 0.29, blue: 0.36, alpha: 1).setFill()
+        NSColor(red: 0.05, green: 0.16, blue: 0.24, alpha: 1).setFill()
         let sea = NSBezierPath()
         sea.move(to: NSPoint(x: 100, y: 330))
         sea.curve(to: NSPoint(x: 924, y: 300), controlPoint1: NSPoint(x: 380, y: 430), controlPoint2: NSPoint(x: 620, y: 200))
@@ -42,6 +140,5 @@ enum AppIcon {
         bird.curve(to: NSPoint(x: 210, y: 700), controlPoint1: NSPoint(x: 430, y: 540), controlPoint2: NSPoint(x: 340, y: 660))
         bird.close()
         bird.fill()
-        return canvas.cgImage
     }
 }

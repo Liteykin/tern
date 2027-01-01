@@ -49,7 +49,10 @@ enum Opening { case here, foreground, background, preview, window }
         guest = own == nil ? nil : url?.host()
         let c = own ?? configuration ?? Engine.configuration(core: core, profile: profile)
         // A page opened by another page arrives sharing its opener's scripts. Give it its own.
-        if configuration != nil { c.userContentController = Engine.contentController(core) }
+        if configuration != nil {
+            c.userContentController = Engine.contentController(core)
+            Engine.unlockRefreshRate(on: c.preferences)
+        }
         web = PageView(frame: .zero, configuration: c)
         super.init()
         watchSound()
@@ -165,7 +168,10 @@ enum Opening { case here, foreground, background, preview, window }
             guard let self, let core = self.core else { return }
             if self.isListed { core.change { $0.items[self.id]?.tab?.title = t } }
             Media.shared.refresh(self.id)
-            if !core.isPrivate, let u = self.web.url?.absoluteString { core.history.retitle(u, t) }
+            if !core.isPrivate, let u = self.web.url?.absoluteString {
+                core.history.retitle(u, t)
+                if core === Core.shared { ICloudSync.shared.scheduleHistorySync() }
+            }
         }
         titleTask = work
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.4, execute: work)
@@ -288,6 +294,7 @@ enum Opening { case here, foreground, background, preview, window }
         guard let core, let u = w.url, ["http", "https"].contains(u.scheme ?? "") else { return }
         if !core.isPrivate {
             core.history.visit(u.absoluteString, title: w.title ?? "")
+            if core === Core.shared { ICloudSync.shared.scheduleHistorySync() }
             if #available(macOS 15.4, *) { Extensions.shared.visited(u, title: w.title ?? "") }
             PageMemory.shown(self)
         }
@@ -447,12 +454,25 @@ enum Opening { case here, foreground, background, preview, window }
     ) async -> WKPermissionDecision { .prompt }
 }
 
-/// A web view that takes the first click even when its window is in the background pane.
+/// A web view that takes the first click even when its window is in the background pane,
+/// and glides mouse-wheel scrolling smoothly at the display's native refresh rate.
 final class PageView: WKWebView {
     var onFocus: (() -> Void)?
     /// Where the menu was opened, in the page.
     private var clicked = NSPoint.zero
+    private lazy var scroller = SmoothScroll(view: self) { [weak self] event in
+        self?.forwardScroll(event)
+    }
+    private func forwardScroll(_ event: NSEvent) { super.scrollWheel(with: event) }
+    override func scrollWheel(with event: NSEvent) {
+        if !scroller.handle(event) { super.scrollWheel(with: event) }
+    }
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if window == nil { scroller.stop() }
+    }
     override func willOpenMenu(_ menu: NSMenu, with event: NSEvent) {
+        scroller.stop()
         super.willOpenMenu(menu, with: event)
         clicked = convert(event.locationInWindow, from: nil)
         // WebKit offers to copy a picture only where there is one.
@@ -467,7 +487,20 @@ final class PageView: WKWebView {
         return super.becomeFirstResponder()
     }
     override func mouseDown(with event: NSEvent) {
+        scroller.stop()
         onFocus?()
         super.mouseDown(with: event)
+    }
+    override func rightMouseDown(with event: NSEvent) {
+        scroller.stop()
+        super.rightMouseDown(with: event)
+    }
+    override func otherMouseDown(with event: NSEvent) {
+        scroller.stop()
+        super.otherMouseDown(with: event)
+    }
+    override func keyDown(with event: NSEvent) {
+        scroller.stop()
+        super.keyDown(with: event)
     }
 }

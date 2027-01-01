@@ -1,4 +1,5 @@
 import AppKit
+import AuthenticationServices
 import LocalAuthentication
 import Security
 import SwiftUI
@@ -29,9 +30,80 @@ import WebKit
     }
     func delete(_ l: Login) {
         vault.remove(l)
+        recordChange(for: l, deleted: true)
         refresh()
+        if !Core.isTrial { ICloudSync.shared.schedulePasswordSync() }
     }
     func refresh() { if list != nil { list = vault.all() } }
+
+    /// Configures whether the local Keychain also uses Apple's native iCloud Keychain when entitled.
+    func applySyncPreference(_ enabled: Bool) {
+        guard vault is Keychain else { return }
+        vault = Keychain(syncWithICloudKeychain: enabled)
+    }
+
+    // MARK: Sync metadata (timestamps & tombstones only — never stores passwords on disk)
+
+    private struct LoginStamp: Codable {
+        var updatedAt: Date
+        var deleted: Bool
+    }
+
+    private var stampsFile: URL { Core.folder.appending(path: "password-sync.json") }
+
+    private func loadStamps() -> [String: LoginStamp] {
+        guard let data = try? Data(contentsOf: stampsFile), let map = try? JSONDecoder().decode([String: LoginStamp].self, from: data) else { return [:] }
+        return map
+    }
+
+    private func saveStamps(_ stamps: [String: LoginStamp]) {
+        guard !Core.isTrial else { return }
+        try? FileManager.default.createDirectory(at: Core.folder, withIntermediateDirectories: true)
+        if let data = try? JSONEncoder().encode(stamps) { try? data.write(to: stampsFile, options: .atomic) }
+    }
+
+    private func recordChange(for login: Login, deleted: Bool, at date: Date = .now) {
+        guard !Core.isTrial else { return }
+        var stamps = loadStamps()
+        stamps[login.id] = LoginStamp(updatedAt: date, deleted: deleted)
+        saveStamps(stamps)
+    }
+
+    /// Exports local logins plus deletion tombstones for end-to-end encrypted iCloud sync.
+    func syncedRecords() -> [SyncedLogin] {
+        let stamps = loadStamps()
+        var records: [SyncedLogin] = []
+        var seen: Set<String> = []
+        for login in vault.all() {
+            seen.insert(login.id)
+            guard let pass = vault.password(login) else { continue }
+            let updatedAt = stamps[login.id]?.updatedAt ?? Date(timeIntervalSince1970: 1)
+            records.append(SyncedLogin(site: login.site, user: login.user, password: pass, updatedAt: updatedAt, deleted: false))
+        }
+        for (key, stamp) in stamps where stamp.deleted && !seen.contains(key) {
+            let parts = key.split(separator: "\n", maxSplits: 1, omittingEmptySubsequences: false).map(String.init)
+            guard parts.count == 2 else { continue }
+            records.append(SyncedLogin(site: parts[0], user: parts[1], password: nil, updatedAt: stamp.updatedAt, deleted: true))
+        }
+        return records
+    }
+
+    /// Applies merged logins coming from iCloud into the local Keychain.
+    func applySyncedRecords(_ merged: [SyncedLogin]) {
+        var stamps = loadStamps()
+        for record in merged {
+            let login = Login(site: record.site, user: record.user)
+            if record.deleted {
+                if vault.password(login) != nil { vault.remove(login) }
+                stamps[login.id] = LoginStamp(updatedAt: record.updatedAt, deleted: true)
+            } else if let pass = record.password {
+                if vault.password(login) != pass { _ = vault.save(login, pass) }
+                stamps[login.id] = LoginStamp(updatedAt: record.updatedAt, deleted: false)
+            }
+        }
+        saveStamps(stamps)
+        refresh()
+    }
 
     @ObservationIgnored private var held: (tab: String, login: Login, password: String, at: Date)?
     @ObservationIgnored private var field: (tab: String, frame: WKFrameInfo, site: String)?
@@ -116,7 +188,14 @@ import WebKit
     }
 
     func answer(_ win: WindowModel, save: Bool, never site: String? = nil) {
-        if save, let h = held { win.say(vault.save(h.login, h.password) ? "Login saved in your Keychain" : "The Keychain did not accept this login") }
+        if save, let h = held {
+            let ok = vault.save(h.login, h.password)
+            if ok {
+                recordChange(for: h.login, deleted: false)
+                if !Core.isTrial { ICloudSync.shared.schedulePasswordSync() }
+            }
+            win.say(ok ? "Login saved in your Keychain" : "The Keychain did not accept this login")
+        }
         if let site { never.append(site) }
         held = nil
         win.login = nil
@@ -165,52 +244,151 @@ import WebKit
 
     // MARK: Bringing logins over
 
-    /// Reads the file that Apple's Passwords app, Chrome and most password managers export.
+    struct ImportError: LocalizedError {
+        let errorDescription: String?
+    }
+
+    /// Saves parsed logins into Tern's Keychain vault and triggers encrypted iCloud sync.
+    func importLogins(_ imported: [ImportedLogin]) -> Int {
+        var count = 0
+        for item in imported {
+            guard !item.site.isEmpty, !item.password.isEmpty else { continue }
+            let login = Login(site: item.site, user: item.user)
+            if vault.save(login, item.password) {
+                recordChange(for: login, deleted: false)
+                count += 1
+            }
+        }
+        if count > 0 {
+            refresh()
+            if !Core.isTrial { ICloudSync.shared.schedulePasswordSync() }
+        }
+        return count
+    }
+
+    /// Reads the CSV file that Apple's Passwords app, Safari, Chrome, Arc, 1Password, Bitwarden, and Firefox export.
     func bring(_ text: String) -> Int {
-        let rows = Self.table(text)
-        guard let head = rows.first?.map({ $0.lowercased().trimmingCharacters(in: .whitespacesAndNewlines) }) else { return 0 }
-        func column(_ names: [String]) -> Int? { head.firstIndex { names.contains($0) } }
-        guard let u = column(["url", "website", "login_uri"]), let n = column(["username", "login_username", "user name"]),
-            let p = column(["password", "login_password"])
-        else { return 0 }
-        return rows.dropFirst().filter { r in
-            guard r.count > max(u, n, p), !r[p].isEmpty, let host = URL(string: r[u].contains("://") ? r[u] : "https://" + r[u])?.host else { return false }
-            return vault.save(Login(site: host.replacingOccurrences(of: "www.", with: "", options: .anchored), user: r[n]), r[p])
-        }.count
+        importLogins(PasswordCSV.parse(text))
+    }
+
+    /// Directly imports passwords from a Chromium browser's `Login Data` database (Chrome, Arc, Brave, Edge)
+    /// using macOS's standard Keychain consent prompt for that browser's Safe Storage key.
+    func importFromChromium(files: [URL], service: String, account: String) throws -> Int {
+        guard !Core.isTrial else { return 0 }
+        guard !files.isEmpty else {
+            throw ImportError(errorDescription: "No saved password database was found for \(account).")
+        }
+        let query: [CFString: Any] = [
+            kSecClass: kSecClassGenericPassword,
+            kSecAttrService: service,
+            kSecAttrAccount: account,
+            kSecReturnData: true,
+            kSecMatchLimit: kSecMatchLimitOne,
+        ]
+        var result: AnyObject?
+        let status = SecItemCopyMatching(query as CFDictionary, &result)
+        guard status == errSecSuccess, let data = result as? Data, let secret = String(data: data, encoding: .utf8), !secret.isEmpty else {
+            if status == errSecUserCanceled || status == errSecAuthFailed {
+                throw ImportError(
+                    errorDescription:
+                        "Keychain access was not granted for \(account). Export passwords as CSV from \(account) and choose Import from File instead.")
+            }
+            if status == errSecItemNotFound {
+                throw ImportError(errorDescription: "No \(service) key was found in your Keychain.")
+            }
+            throw ImportError(errorDescription: "Could not unlock \(account) passwords (Keychain status \(status)).")
+        }
+
+        var all: [ImportedLogin] = []
+        for file in files {
+            if let rows = try? ChromeImport.readPasswords(from: file, safeStoragePassword: secret) {
+                all.append(contentsOf: rows)
+            }
+        }
+        return importLogins(all)
+    }
+
+    /// Exports all saved logins in Apple Passwords CSV format (`Title,URL,Username,Password,Notes`).
+    func exportCSV() -> String {
+        func quote(_ value: String) -> String {
+            guard value.contains(",") || value.contains("\"") || value.contains("\n") else { return value }
+            return "\"" + value.replacingOccurrences(of: "\"", with: "\"\"") + "\""
+        }
+        var lines = ["Title,URL,Username,Password,Notes"]
+        for login in vault.all() {
+            guard let pass = vault.password(login) else { continue }
+            lines.append([login.site, "https://\(login.site)", login.user, pass, ""].map(quote).joined(separator: ","))
+        }
+        return lines.joined(separator: "\n") + "\n"
+    }
+
+    /// Native macOS 26+ Credential Exchange import (FIDO CXP) from Apple Passwords or another password manager.
+    @available(macOS 26.0, *)
+    func importFromCredentialExchange(_ activity: NSUserActivity) async throws -> Int {
+        guard activity.activityType == ASCredentialExchangeActivity, let token = activity.userInfo?[ASCredentialImportToken] as? UUID else { return 0 }
+        let manager = ASCredentialImportManager()
+        let data = try await manager.importCredentials(token: token)
+        var imported = 0
+        for account in data.accounts {
+            for item in account.items {
+                let hosts = (item.scope?.urls ?? []).compactMap { $0.host?.replacingOccurrences(of: "www.", with: "", options: .anchored) }
+                guard let site = hosts.first, !site.isEmpty else { continue }
+                for credential in item.credentials {
+                    if case .basicAuthentication(let auth) = credential, let password = auth.password?.value, !password.isEmpty {
+                        let login = Login(site: site, user: auth.userName?.value ?? "")
+                        if vault.save(login, password) {
+                            recordChange(for: login, deleted: false)
+                            imported += 1
+                        }
+                    }
+                }
+            }
+        }
+        if imported > 0 {
+            refresh()
+            if !Core.isTrial { ICloudSync.shared.schedulePasswordSync() }
+        }
+        return imported
+    }
+
+    /// Native macOS 26+ Credential Exchange export directly to Apple Passwords (no plaintext CSV file on disk).
+    @available(macOS 26.0, *)
+    func exportToApplePasswords(anchor: NSWindow) async throws -> Int {
+        let all = vault.all()
+        var items: [ASImportableItem] = []
+        for login in all {
+            guard let password = vault.password(login), let url = URL(string: "https://\(login.site)") else { continue }
+            let auth = ASImportableCredential.BasicAuthentication(
+                userName: ASImportableEditableField(id: nil, fieldType: .string, value: login.user),
+                password: ASImportableEditableField(id: nil, fieldType: .concealedString, value: password))
+            let item = ASImportableItem(
+                id: Data(UUID().uuidString.utf8),
+                created: .now,
+                lastModified: .now,
+                title: login.site,
+                scope: ASImportableCredentialScope(urls: [url]),
+                credentials: [.basicAuthentication(auth)])
+            items.append(item)
+        }
+        guard !items.isEmpty else { return 0 }
+        let manager = ASCredentialExportManager(presentationAnchor: anchor)
+        let options = try await manager.requestExport()
+        let account = ASImportableAccount(
+            id: Data(UUID().uuidString.utf8),
+            userName: NSUserName(),
+            email: "",
+            collections: [],
+            items: items)
+        let payload = ASExportedCredentialData(
+            accounts: [account],
+            formatVersion: options.formatVersion,
+            exporterRelyingPartyIdentifier: Bundle.main.bundleIdentifier ?? "com.liteykin.tern",
+            exporterDisplayName: "Tern",
+            timestamp: .now)
+        try await manager.exportCredentials(payload)
+        return items.count
     }
 
     /// Splits comma-separated text, with quoted fields that may hold commas, quotes and new lines.
-    static func table(_ text: String) -> [[String]] {
-        var rows: [[String]] = [], row: [String] = [], cell = "", quoted = false
-        let all = Array(text.replacingOccurrences(of: "\r\n", with: "\n"))
-        var i = 0
-        while i < all.count {
-            let c = all[i]
-            if quoted {
-                if c == "\"" {
-                    if i + 1 < all.count, all[i + 1] == "\"" {
-                        cell.append(c)
-                        i += 1
-                    } else {
-                        quoted = false
-                    }
-                } else {
-                    cell.append(c)
-                }
-            } else if c == "\"" {
-                quoted = true
-            } else if c == "," {
-                row.append(cell)
-                cell = ""
-            } else if c == "\n" {
-                rows.append(row + [cell])
-                (row, cell) = ([], "")
-            } else {
-                cell.append(c)
-            }
-            i += 1
-        }
-        if !cell.isEmpty || !row.isEmpty { rows.append(row + [cell]) }
-        return rows
-    }
+    static func table(_ text: String) -> [[String]] { PasswordCSV.table(text) }
 }

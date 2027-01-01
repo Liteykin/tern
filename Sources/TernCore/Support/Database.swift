@@ -1,3 +1,4 @@
+import Foundation
 import OSLog
 import SQLite3
 
@@ -40,6 +41,29 @@ package final class Database {
     /// Reads a file that another program may have open, without touching it.
     package init(reading file: URL) throws {
         handle = try Self.open(file.absoluteString + "?immutable=1", SQLITE_OPEN_READONLY | SQLITE_OPEN_URI)
+    }
+
+    /// Copies a SQLite database (and its `-wal`/`-shm` sidecars when present) into a private temporary folder
+    /// so live browser databases (Chrome, Safari, Arc) are read consistently including recent uncheckpointed writes.
+    package static func withReadableCopy<T>(of file: URL, _ body: (Database) throws -> T) throws -> T {
+        let fm = FileManager.default
+        let wal = URL(filePath: file.path + "-wal")
+        guard fm.isReadableFile(atPath: wal.path) else {
+            return try body(Database(reading: file))
+        }
+        let dir = fm.temporaryDirectory.appending(path: "tern-db-\(UUID().uuidString)")
+        try fm.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: dir) }
+        let dest = dir.appending(path: file.lastPathComponent)
+        try fm.copyItem(at: file, to: dest)
+        for suffix in ["-wal", "-shm"] {
+            let side = URL(filePath: file.path + suffix)
+            if fm.isReadableFile(atPath: side.path) {
+                try? fm.copyItem(at: side, to: URL(filePath: dest.path + suffix))
+            }
+        }
+        let db = try Database(file: dest)
+        return try body(db)
     }
 
     deinit {

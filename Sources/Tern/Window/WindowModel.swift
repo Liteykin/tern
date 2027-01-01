@@ -10,6 +10,7 @@ enum Overlay: Equatable {
     case newSpace
     case editSpace(String)
     case welcome
+    case importBrowser(String?)
     case style(String)
     case icon(String)
     case feed
@@ -58,7 +59,9 @@ enum LibraryTab: String, CaseIterable {
     var selection: [String: String] = [:]
     var focusedPane: String?
     private(set) var sidebarShown = true { didSet { (window as? BrowserWindow)?.watchEdge(!sidebarShown) } }
-    var sidebarWidth: CGFloat = 244 { didSet { stage?.needsLayout = true } }
+    static let defaultSidebarWidth: CGFloat = 244
+    static let sidebarWidths: ClosedRange<CGFloat> = 180...520
+    var sidebarWidth: CGFloat = defaultSidebarWidth { didSet { stage?.needsLayout = true } }
     var peeking = false
     /// Set once the command bar is kept ready.
     var isWarm = false
@@ -226,6 +229,7 @@ enum LibraryTab: String, CaseIterable {
 
     func show(space id: String, animated: Bool = true) {
         guard id != spaceID, core.state.space(id) != nil else { return }
+        for p in shown.compactMap({ core.pool.existing($0.id) }) { p.shown() }
         pager?.turn(to: id, animated: animated)
         swipe = 0
         spaceID = id

@@ -35,9 +35,13 @@ struct PageArea: View {
         }
         .overlay(alignment: .topTrailing) {
             VStack(alignment: .trailing, spacing: 0) {
-                if win.finding { FindBar(win: win).padding(14) }
+                if win.finding {
+                    FindBar(win: win).padding(14)
+                        .transition(.move(edge: .top).combined(with: .opacity).combined(with: .scale(scale: 0.96, anchor: .topTrailing)))
+                }
                 if #available(macOS 15.4, *), !core.isPrivate, let tab = win.page { ExtensionOffer(win: win, tab: tab) }
             }
+            .animation(.snappy(duration: 0.18), value: win.finding)
         }
     }
 }

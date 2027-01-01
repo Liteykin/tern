@@ -29,29 +29,55 @@ struct PageRestTests {
     private func page(_ id: String, _ memory: Double, _ hidden: Double) -> PageRest.Page { .init(id: id, memory: memory, hidden: hidden) }
 
     @Test func nothingSleepsWhileThereIsRoom() {
-        let rest = PageRest([page("a", 100, 40), page("b", 100, 300)], mode: "balanced", installed: 16000)
-        #expect(rest.sleep.isEmpty && rest.back.isEmpty && rest.next == 300)
+        let rest = PageRest([page("a", 200, 40), page("b", 300, 600)], mode: "balanced", installed: 16000)
+        #expect(rest.sleep.isEmpty && rest.back.isEmpty && rest.next == 3000)
         #expect(PageRest([], mode: "balanced", installed: 16000) == PageRest(), "with nothing out of sight there is nothing to wait for")
     }
 
-    @Test func longUnseenPagesSleepAndFavouritesLastLonger() {
-        var kept = page("kept", 50, 1000)
-        kept.isKept = true
-        let rest = PageRest([page("old", 50, 1000), kept], mode: "balanced", installed: 16000)
-        #expect(rest.sleep == ["old"] && rest.next == 800)
+    @Test func recentWorkingSetStaysAwakeEvenPastHalfAMinute() {
+        let pages = [
+            page("t1", 450, 35),
+            page("t2", 450, 60),
+            page("t3", 450, 120),
+            page("t4", 450, 240),
+            page("t5", 450, 400),
+        ]
+        let rest = PageRest(pages, mode: "balanced", installed: 16000)
+        #expect(rest.sleep.isEmpty, "the 5 most recently used background tabs stay awake under normal browsing")
     }
 
-    @Test func overBudgetTheCostliestGoFirstAndOnlyAsManyAsNeeded() {
-        let pages = [page("small", 60, 100), page("huge", 500, 90), page("mid", 200, 80)]
-        #expect(PageRest(pages, mode: "balanced", installed: 16000).sleep == ["huge"], "320 MB is the budget on a Mac with 16 GB")
-        #expect(PageRest(pages, mode: "balanced", installed: 8000).sleep == ["huge", "mid"])
-        #expect(PageRest(pages, mode: "ready", installed: 16000).sleep.isEmpty)
+    @Test func longUnseenPagesSleepAndKeptTabsLastLonger() {
+        var kept = page("kept", 100, 4000)
+        kept.isKept = true
+        let rest = PageRest([page("old", 100, 4000), kept], mode: "balanced", installed: 16000)
+        #expect(rest.sleep == ["old"] && rest.next == 6800)
+    }
+
+    @Test func overBudgetOldNonRecentCostliestGoFirstAndOnlyAsManyAsNeeded() {
+        let recent = (1...5).map { page("r\($0)", 250, Double($0 * 20)) }
+        let older = [page("small", 120, 500), page("huge", 700, 450), page("mid", 400, 420)]
+        // Total = 2470 MB. On 16 GB balanced budget is 1920 MB: sleeping `huge` (700) drops held to 1770 <= 1920.
+        #expect(PageRest(recent + older, mode: "balanced", installed: 16000).sleep == ["huge"])
+        // On 8 GB balanced budget is 1024 MB (floor): all three non-recent tabs sleep while the 5 recent tabs stay warm.
+        #expect(PageRest(recent + older, mode: "balanced", installed: 8000).sleep == ["huge", "mid", "small"])
+        // In ready mode (4000 MB budget, 12 recent protected) nothing sleeps.
+        #expect(PageRest(recent + older, mode: "ready", installed: 16000).sleep.isEmpty)
+    }
+
+    @Test func aRunawayLeakingTabStillSleepsAfterGrace() {
+        let pages = [page("leak", 1500, 360), page("normal", 500, 60)]
+        #expect(PageRest(pages, mode: "balanced", installed: 16000).sleep == ["leak"])
     }
 
     @Test func aPageJustLeftStaysUnlessMemoryIsShort() {
         let rest = PageRest([page("a", 900, 5)], mode: "least", installed: 16000)
         #expect(rest.sleep.isEmpty && rest.next == 25)
         #expect(PageRest([page("a", 900, 5)], mode: "ready", installed: 16000, short: true).sleep == ["a"])
+    }
+
+    @Test func leastModeSleepsIdlePagesAfterTwoMinutes() {
+        let pages = (1...5).map { page("p\($0)", 100, 130) }
+        #expect(PageRest(pages, mode: "least", installed: 16000).sleep.count == 5)
     }
 
     @Test(arguments: [false, true])
@@ -62,11 +88,13 @@ struct PageRestTests {
         #expect(rest.sleep.isEmpty && rest.next == 60)
     }
 
-    @Test func pagesBehindTheBackButtonGoAfterAMinute() {
-        var a = page("a", 10, 61), b = page("b", 10, 20)
+    @Test func pagesBehindTheBackButtonGoAfterFiveMinutesInBalancedAndOneMinuteInLeast() {
+        var a = page("a", 10, 301), b = page("b", 10, 120)
         a.hasBack = true
         b.hasBack = true
-        let rest = PageRest([a, b], mode: "balanced", installed: 16000)
-        #expect(rest.back == ["a"] && rest.next == 40)
+        let balanced = PageRest([a, b], mode: "balanced", installed: 16000)
+        #expect(balanced.back == ["a"] && balanced.next == 180)
+        let least = PageRest([b], mode: "least", installed: 16000)
+        #expect(least.sleep == ["b"])
     }
 }

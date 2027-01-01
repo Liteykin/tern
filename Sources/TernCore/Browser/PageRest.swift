@@ -14,7 +14,7 @@ package struct PageRest: Equatable, Sendable {
         package var memory: Double
         /// Seconds since it was last on screen.
         package var hidden: Double
-        /// A favourite, which people come back to more often.
+        /// A kept tab (pinned, favourite, or inside a folder), which people come back to more often.
         package var isKept = false
         /// Loading, playing or otherwise busy, so it has to stay for now.
         package var isBusy = false
@@ -35,38 +35,78 @@ package struct PageRest: Equatable, Sendable {
         fileprivate var worth: Double { memory * hidden / patience }
     }
 
-    /// Going back and forth between two pages never puts either to sleep.
-    private static let grace = 30.0
-    private static let backAfter = 60.0
+    private struct Policy {
+        /// Fraction of physical RAM allotted to background pages.
+        var share: Double
+        /// Minimum background RAM budget in megabytes.
+        var floor: Double
+        /// Minimum unseen seconds before a tab can be put to sleep for exceeding the RAM budget.
+        var grace: Double
+        /// Maximum unseen seconds before an idle tab sleeps even when memory is plentiful.
+        var longest: Double
+        /// Unseen seconds before releasing back-forward page caches.
+        var backAfter: Double
+        /// Most recently used background tabs shielded from early budget eviction unless runaway.
+        var keepRecent: Int
+
+        static func forMode(_ mode: String) -> Policy {
+            switch mode {
+            case "least":
+                Policy(share: 0.04, floor: 384, grace: 30, longest: 2 * 60, backAfter: 60, keepRecent: 0)
+            case "ready":
+                Policy(share: 0.25, floor: 2048, grace: 15 * 60, longest: 12 * 3600, backAfter: 15 * 60, keepRecent: 12)
+            default:
+                Policy(share: 0.12, floor: 1024, grace: 5 * 60, longest: 60 * 60, backAfter: 5 * 60, keepRecent: 5)
+            }
+        }
+    }
 
     package init() {}
 
     /// `mode` is `least`, `balanced` or `ready`. `short` means the Mac is running out of memory, so everything that can sleep does.
     package init(_ pages: [Page], mode: String, installed: Double, short: Bool = false) {
-        let (share, longest): (Double, Double) =
-            switch mode {
-            case "least": (0.01, 2 * 60)
-            case "ready": (0.15, 6 * 3600)
-            default: (0.02, 10 * 60)
-            }
-        let budget = short ? 0 : installed * share
+        let policy = Policy.forMode(mode)
+        let budget = short ? 0 : max(policy.floor, installed * policy.share)
+        // Even a recently used tab can be evicted if it is leaking a runaway share of memory on its own.
+        let runaway = max(1024.0, budget * 0.6)
         var held = pages.reduce(0) { $0 + $1.memory }
         func wait(_ seconds: Double) { next = max(1, min(next ?? .infinity, seconds)) }
 
-        let idle = pages.filter { !$0.isBusy }.sorted { $0.worth > $1.worth }
-        for page in idle {
-            let left = longest * page.patience - page.hidden
-            if short || left <= 0 || (held > budget && page.hidden >= Self.grace) {
+        let idle = pages.filter { !$0.isBusy }
+        let recent: Set<String> =
+            short || policy.keepRecent == 0
+            ? []
+            : Set(
+                idle.sorted { ($0.hidden, $0.memory, $0.id) < ($1.hidden, $1.memory, $1.id) }
+                    .prefix(policy.keepRecent)
+                    .map(\.id))
+        let ordered = idle.sorted { $0.worth > $1.worth }
+        var sleeping: Set<String> = []
+
+        for page in ordered {
+            let left = policy.longest * page.patience - page.hidden
+            let waitGrace = policy.grace * page.patience
+            let isProtected = recent.contains(page.id) && page.memory < runaway
+            if short || left <= 0 || (!isProtected && held > budget && page.hidden >= waitGrace) {
                 held -= page.memory
                 sleep.append(page.id)
+                sleeping.insert(page.id)
                 continue
             }
             wait(left)
-            if page.hasBack { if page.hidden >= Self.backAfter { back.append(page.id) } else { wait(Self.backAfter - page.hidden) } }
+            if page.hasBack {
+                if page.hidden >= policy.backAfter { back.append(page.id) } else { wait(policy.backAfter - page.hidden) }
+            }
         }
-        // Young pages keep the total too high for the moment.
-        if held > budget, !short { for page in idle where page.hidden < Self.grace { wait(Self.grace - page.hidden) } }
+        // Young evictable pages keep the total over budget for the moment; check again once their grace expires.
+        if held > budget, !short {
+            for page in ordered where !sleeping.contains(page.id) {
+                let waitGrace = policy.grace * page.patience
+                let isProtected = recent.contains(page.id) && page.memory < runaway
+                if !isProtected, page.hidden < waitGrace { wait(waitGrace - page.hidden) }
+            }
+        }
         // Busy pages are asked again now and then.
-        for page in pages where page.isBusy { wait(max(longest * page.patience - page.hidden, Self.backAfter)) }
+        for page in pages where page.isBusy { wait(max(policy.longest * page.patience - page.hidden, policy.backAfter)) }
     }
 }

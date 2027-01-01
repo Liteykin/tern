@@ -154,6 +154,7 @@ struct LibraryColumn: View {
         .contextMenu {
             Button("Remove from History") {
                 core.history.forget(v.url)
+                if core === Core.shared { ICloudSync.shared.scheduleHistorySync() }
                 load()
             }
         }
@@ -216,6 +217,7 @@ struct LibraryColumn: View {
             case .alertSecondButtonReturn: core.history.clear()
             default: return
             }
+            if core === Core.shared { ICloudSync.shared.scheduleHistorySync() }
             load()
         }
     }

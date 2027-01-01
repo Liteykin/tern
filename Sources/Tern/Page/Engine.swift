@@ -66,6 +66,63 @@ extension NSAlert {
 
     static func forget(_ core: Core) { privateStores[ObjectIdentifier(core)] = nil }
 
+    private struct FeatureToggle {
+        let feature: NSObject
+        let getter: Selector
+        let setter: Selector
+    }
+
+    private static var featureCache: [String: FeatureToggle?] = [:]
+
+    private static func feature(named key: String) -> FeatureToggle? {
+        if let cached = featureCache[key] { return cached }
+        let candidates: [(list: String, get: String, set: String)] = [
+            ("_features", "_isEnabledForFeature:", "_setEnabled:forFeature:"),
+            ("_experimentalFeatures", "_isEnabledForExperimentalFeature:", "_setEnabled:forExperimentalFeature:"),
+            ("_internalDebugFeatures", "_isEnabledForInternalDebugFeature:", "_setEnabled:forInternalDebugFeature:"),
+        ]
+        for candidate in candidates {
+            let listSel = Selector((candidate.list))
+            let getSel = Selector((candidate.get))
+            let setSel = Selector((candidate.set))
+            guard (WKPreferences.self as AnyObject).responds(to: listSel),
+                WKPreferences.instancesRespond(to: getSel),
+                WKPreferences.instancesRespond(to: setSel),
+                let features = (WKPreferences.self as AnyObject).perform(listSel)?.takeUnretainedValue() as? [NSObject],
+                let match = features.first(where: { ($0.value(forKey: "key") as? String) == key })
+            else { continue }
+            let toggle = FeatureToggle(feature: match, getter: getSel, setter: setSel)
+            featureCache[key] = toggle
+            return toggle
+        }
+        featureCache[key] = nil
+        return nil
+    }
+
+    private static func setFeature(_ key: String, enabled: Bool, on preferences: WKPreferences) {
+        guard let toggle = feature(named: key) else { return }
+        typealias SetFeature = @convention(c) (AnyObject, Selector, Bool, AnyObject) -> Void
+        let imp = unsafeBitCast(preferences.method(for: toggle.setter), to: SetFeature.self)
+        imp(preferences, toggle.setter, enabled, toggle.feature)
+    }
+
+    private static func isFeatureEnabled(_ key: String, on preferences: WKPreferences) -> Bool {
+        guard let toggle = feature(named: key) else { return false }
+        typealias GetFeature = @convention(c) (AnyObject, Selector, AnyObject) -> Bool
+        let imp = unsafeBitCast(preferences.method(for: toggle.getter), to: GetFeature.self)
+        return imp(preferences, toggle.getter, toggle.feature)
+    }
+
+    /// Disables WebKit's 60 fps cap and enables smooth keyboard scrolling so web rendering and scrolling match the display's native refresh rate.
+    static func unlockRefreshRate(on preferences: WKPreferences) {
+        setFeature("PreferPageRenderingUpdatesNear60FPSEnabled", enabled: false, on: preferences)
+        setFeature("EventHandlerDrivenSmoothKeyboardScrollingEnabled", enabled: true, on: preferences)
+    }
+
+    static func prefersNear60FPS(on preferences: WKPreferences) -> Bool {
+        isFeatureEnabled("PreferPageRenderingUpdatesNear60FPSEnabled", on: preferences)
+    }
+
     /// What all pages have in common, those of extensions included.
     static func plain() -> WKWebViewConfiguration {
         let c = WKWebViewConfiguration()
@@ -74,6 +131,7 @@ extension NSAlert {
         c.applicationNameForUserAgent = "Version/\(os.majorVersion).\(os.minorVersion) Safari/605.1.15"
         c.preferences.isElementFullscreenEnabled = true
         c.preferences.setValue(true, forKey: "developerExtrasEnabled")
+        unlockRefreshRate(on: c.preferences)
         c.allowsAirPlayForMediaPlayback = true
         // Not in WebKit's public headers on the Mac, so it is only set where it exists.
         if c.preferences.responds(to: Selector(("_setAllowsPictureInPictureMediaPlayback:"))) {
